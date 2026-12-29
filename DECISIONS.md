@@ -271,3 +271,23 @@ One or two lines per real choice: what we picked, what we didn't, and why.
 ## Export and eval read docker-data/ by default
 - **`ml.export_training_data` and `ml.evaluate` use `TOOLS_DB_PATH` / `TOOLS_PHOTO_DIR` (config.py): env var first, else `docker-data/` if it exists, else `data/` and `ml/training_photos/`.** Real plates are saved by the Dockerized app, so the local `data/macros.db` had 0 photos and the export came out empty.
 - **Only these offline tools got the new default, not `DB_PATH`.** The app and scraper keep their old paths so a leftover `docker-data/` folder can never silently redirect them. Tests: 212 pytest (+3 for the path choice).
+
+## Experiment C: stronger models, history prior, TTA (2026-12-29)
+- **Decision: keep CLIP ViT-B/32; no app change.** Rule set beforehand: top-3 +10 points or more, recall@5 not lower, at most 5 s/photo on CPU. Full table and method: `ml/results/experiment_c.md`; code: `ml/experiment_c.py`.
+
+| Variant (n=11) | top-1 | top-3 | recall@5 | s/photo |
+|---|---|---|---|---|
+| Baseline CLIP ViT-B/32 | 54.5% | 72.7% | 38.5% | 0.31 |
+| CLIP ViT-L/14 | 72.7% | 72.7% | 47.6% | 0.73 |
+| CLIP ViT-L/14 + TTA | 72.7% | 81.8% | 49.8% | 1.27 |
+| SigLIP base | 45.5% | 63.6% | 43.0% | 1.57 |
+| SigLIP so400m | 63.6% | 81.8% | 56.7% | 7.44 |
+| SigLIP so400m + TTA | 72.7% | 90.9% | 56.7% | 10.31 |
+| Baseline + history prior | 54.5% | 81.8% | 37.3% | 0.31 |
+| Baseline + TTA | 45.5% | 54.5% | 50.2% | 0.39 |
+
+- **Closest miss: SigLIP so400m + TTA passes on accuracy but takes 10.3 s.** Most of that is encoding the menu's dish names, which could be cached per menu. I didn't loosen the time rule after seeing the result; caching needs its own test.
+- **History prior ("you eat fries a lot, so guess fries") rejected.** Its one-plate top-3 gain disappears when it may only use earlier plates, as in the real app, and recall@5 drops to 33.2%.
+- **TTA (averaging the photo, its mirror image and two center crops) isn't a free win:** it hurt top-3 on the small CLIP and helped on the two large models.
+- **n=11 is still the limit.** One plate is 9 points, so "+10" really means two plates.
+- **No `sentencepiece` install:** SigLIP's tokenizer is loaded from the `tokenizer.json` in its Hugging Face repo instead.
