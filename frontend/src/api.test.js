@@ -9,6 +9,7 @@ import {
   getMenu,
   getSummary,
   logMeal,
+  logPlate,
   recognizePhoto,
 } from './api.js'
 
@@ -70,26 +71,30 @@ describe('api', () => {
     expect(JSON.parse(options.body)).toEqual({ recipe_id: '111*1', servings: 1.5 })
   })
 
-  it('logMeal adds photo_id only when a photo is given', async () => {
-    const fetchMock = fakeFetch(201, { id: 1 })
+  it('logPlate POSTs every dish with the photo id, sending only the fields the API needs', async () => {
+    const fetchMock = fakeFetch(201, [{ id: 1 }, { id: 2 }])
 
-    await logMeal('111*1', 1, 7)
-    await logMeal('111*1', 1, null)
+    await logPlate([
+      { recipe_id: '111*1', name: 'Tacos', servings: 1.25, suggested_servings: 1.5, ticked: true },
+      { recipe_id: '333*1', name: 'Rice', servings: 1 },
+    ], 7)
 
-    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ recipe_id: '111*1', servings: 1, photo_id: 7 })
-    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({ recipe_id: '111*1', servings: 1 })
+    const [url, options] = fetchMock.mock.calls[0]
+    expect(url).toBe('/api/meals/batch')
+    expect(JSON.parse(options.body)).toEqual({
+      photo_id: 7,
+      dishes: [
+        { recipe_id: '111*1', servings: 1.25, suggested_servings: 1.5 },
+        { recipe_id: '333*1', servings: 1 },  // from search: no suggestion, and no date for today
+      ],
+    })
   })
 
-  it('logMeal adds suggested_servings only with a photo', async () => {
-    const fetchMock = fakeFetch(201, { id: 1 })
+  it('logPlate adds the date for a plate from a past day', async () => {
+    const fetchMock = fakeFetch(201, [{ id: 1 }])
+    await logPlate([{ recipe_id: '111*1', servings: 1 }], 7, '2026-11-03')
 
-    await logMeal('111*1', 1.25, 7, 1.5)
-    await logMeal('111*1', 1, null, 1.5)
-
-    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual(
-      { recipe_id: '111*1', servings: 1.25, photo_id: 7, suggested_servings: 1.5 },
-    )
-    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({ recipe_id: '111*1', servings: 1 })
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).date).toBe('2026-11-03')
   })
 
   it('recognizePhoto POSTs the photo, hall and meal as form data', async () => {
@@ -106,17 +111,6 @@ describe('api', () => {
     expect(options.body.get('photo').name).toBe('plate.jpg')
     expect(options.body.get('hall')).toBe('yahentamitsi')
     expect(options.body.get('meal')).toBe('Lunch')
-  })
-
-  it('logMeal adds the date only when one is given', async () => {
-    const fetchMock = fakeFetch(201, { id: 1 })
-    await logMeal('111*1', 1, 7, undefined, '2026-11-03')
-    await logMeal('111*1', 1)
-
-    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual(
-      { recipe_id: '111*1', servings: 1, photo_id: 7, date: '2026-11-03' },
-    )
-    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({ recipe_id: '111*1', servings: 1 })
   })
 
   it('recognizePhoto sends the date only when one is given', async () => {

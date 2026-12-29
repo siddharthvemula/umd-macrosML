@@ -9,7 +9,7 @@ Students can also **snap a photo of their plate** and get the app's best guesses
 | Daily dashboard | Today's menu | Log from a photo |
 |:---:|:---:|:---:|
 | <img src="docs/screenshots/dashboard.png" width="260" alt="Dashboard with calorie, protein, carb and fat rings and today's logged dishes"> | <img src="docs/screenshots/menu.png" width="260" alt="Menu search for 'chicken' showing dishes with macros and portion buttons"> | <img src="docs/screenshots/photo.png" width="260" alt="A plate photo with the top 5 dish guesses from today's menu"> |
-| Macro rings against editable daily goals, plus everything logged today | Every dish grouped by meal and station, with search and a portion stepper | Top 5 guesses from today's menu, each loggable with the same portion stepper |
+| Macro rings against editable daily goals, plus everything logged today | Every dish grouped by meal and station, with search and a portion stepper | Top 5 guesses from today's menu, ticked and logged together with one button |
 
 *Phone layout (390px wide). The app also supports desktop and dark mode.*
 
@@ -17,6 +17,7 @@ Students can also **snap a photo of their plate** and get the app's best guesses
 
 - Today's menu for **South Campus** and **Yahentamitsi**, grouped by meal and station, with search
 - Calories, protein, carbs and fat for every dish that has a UMD nutrition label
+- Log a whole plate at once from a photo: tick the dishes, set portions, tap one button
 - A − / + portion stepper (0.5x–3x in quarter steps) with live calories and macros; on a photo it starts at CLIP's small / medium / large portion guess
 - A daily dashboard with macro rings, editable goals, and the dishes you logged (with delete)
 - **Log from a photo:** returns the top 5 guesses from today's menu, or from a past day's menu if you pick a date (it's fetched from UMD automatically if we don't have it). If the right dish is missing, you can search the menu for it. Each photo, along with the dishes the student logs from it, is saved as labeled training data.
@@ -49,7 +50,7 @@ The recognizer uses **zero-shot CLIP, restricted to the dishes on that day's men
 1. **Candidates come from today's menu.** When a photo is uploaded, the API looks up the dishes being served today at the chosen hall (and meal, if one is picked) that have nutrition info, usually a few hundred names. That list is the whole set of possible answers.
 2. **Each dish name becomes a text prompt**, `"a photo of {name}, a dining hall dish"`. This wording was picked by comparing three templates on hand-labeled plates (results in `ml/eval_history.csv`).
 3. **CLIP scores the photo against every prompt.** CLIP was trained on hundreds of millions of image–caption pairs to place matching images and text close together. A softmax turns the similarity scores into probabilities over today's dishes.
-4. **The top 5 are shown as guesses.** The student taps a portion for each correct one, or searches the menu if a dish is missing.
+4. **The top 5 are shown as guesses.** The student ticks the ones on the plate, adds any missing dish from a menu search, and logs them all with one button.
 
 **Why this works without training:** "zero-shot" means CLIP has never seen a UMD dish labeled as such. It only compares the photo against the dish names. Limiting the choices to today's menu is the key idea: it turns "recognize any food in the world" into "pick from today's list", and the guesses automatically follow tomorrow's menu without retraining.
 
@@ -91,7 +92,7 @@ The Vite dev server forwards `/api/*` to FastAPI, so no CORS setup is needed. Th
 
 ## Tests
 
-**310 tests: 209 backend (pytest) and 101 frontend (Vitest).** All pass.
+**332 tests: 225 backend (pytest) and 107 frontend (Vitest).** All pass.
 
 ```bash
 .venv/bin/python -m pytest          # scraper, database, API, recognizer, evaluation, Docker config

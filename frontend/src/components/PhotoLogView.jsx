@@ -1,20 +1,22 @@
 // The "log from a photo" screen: one big "Snap a plate photo" button, then the photo next to
-// the recognizer's top guesses from that day's menu (as cards), logged with portion buttons.
+// the recognizer's top guesses from that day's menu (as cards). The student ticks the dishes on
+// the plate, sets portions, and logs them all with one button.
 // A date picker (default today) lets a student upload a plate from a past day: the guesses
 // come from that day's menu (the server scrapes it if missing) and the meal is logged on that day.
-// A dish the recognizer missed can be found with "not listed? search the menu".
+// A dish the recognizer missed can be added with "not listed? search the menu".
 // Every log here carries the photo's id, so it becomes a training label.
 // Photos are saved, so the camera only appears after the privacy notice is accepted.
-// It owns the state and talks to the API; GuessList and MenuSearch just draw.
+// It owns the state and talks to the API; PlateList and MenuSearch just draw.
 
 import { useEffect, useState } from 'react'
 import { getMenu, recognizePhoto } from '../api.js'
 import { todayOnCampus } from '../dates.js'
+import { logButtonLabel, toPlateDish, updateDish } from '../plate.js'
 import { acceptPhotoNotice, hasAcceptedPhotoNotice } from '../privacy.js'
-import { useMealLogger } from '../useMealLogger.js'
-import GuessList from './GuessList.jsx'
+import { usePlateLogger } from '../useMealLogger.js'
 import LogBanner from './LogBanner.jsx'
 import MenuSearch from './MenuSearch.jsx'
+import PlateList from './PlateList.jsx'
 import { PhotoNotice } from './PrivacyNotice.jsx'
 import { RowsSkeleton } from './Skeleton.jsx'
 
@@ -43,7 +45,9 @@ export default function PhotoLogView({ hallId, onLogged }) {
   // A temporary blob: URL so <img> can show the photo before (and without) uploading it.
   const [previewUrl, setPreviewUrl] = useState(null)
   const [analyzing, setAnalyzing] = useState(false)
-  const [guesses, setGuesses] = useState(null)
+  // The guesses plus any dish added from search, each with its tick and portion (see plate.js).
+  // They live here, not in each card, because the one log button needs all of them.
+  const [plate, setPlate] = useState(null)
   // The server's id for the analyzed photo; every dish logged from it is linked to it.
   const [photoId, setPhotoId] = useState(null)
   const [error, setError] = useState(null)
@@ -54,7 +58,10 @@ export default function PhotoLogView({ hallId, onLogged }) {
   const [menuError, setMenuError] = useState(null)
   // undefined for today: the server then uses its own clock, as before this picker existed.
   const dateParam = plateDate === today ? undefined : plateDate
-  const { loggingId, logResult, handleLog } = useMealLogger(onLogged, photoId, dateParam)
+  const { loggingPlate, logResult, handleLogPlate } = usePlateLogger(onLogged)
+  // Locks the inputs, so the photo or day can't change under a request that's in flight.
+  const busy = analyzing || loggingPlate
+  const tickedDishes = plate?.filter((dish) => dish.ticked) ?? []
   const dayLabel = dateParam ? 'that day\'s menu' : 'today\'s menu'
 
   // Blob URLs hold the photo in memory until revoked. Free the old one when a new photo
@@ -75,11 +82,11 @@ export default function PhotoLogView({ hallId, onLogged }) {
   async function analyze(photoFile, mealName, dateValue) {
     setAnalyzing(true)
     setError(null)
-    setGuesses(null)
+    setPlate(null)
     setPhotoId(null)
     try {
       const result = await recognizePhoto(photoFile, hallId, mealName, dateValue)
-      setGuesses(result.guesses)
+      setPlate(result.guesses.map((guess) => toPlateDish(guess)))
       setPhotoId(result.photo_id)
     } catch (err) {
       setError(err.message)
@@ -141,6 +148,25 @@ export default function PhotoLogView({ hallId, onLogged }) {
   }
 
   /**
+   * Changes one dish's tick or portion.
+   *
+   * @param {string} recipeId
+   * @param {object} changes - e.g. { ticked: true } or { servings: 1.25 }.
+   */
+  function changeDish(recipeId, changes) {
+    setPlate((current) => updateDish(current, recipeId, changes))
+  }
+
+  /**
+   * Logs every ticked dish. Saved ones are unticked and marked "Logged", so a second tap
+   * can't log them again by accident. On an error the ticks stay, ready to retry.
+   */
+  async function logTickedDishes() {
+    const saved = await handleLogPlate(tickedDishes, photoId, dateParam)
+    if (saved) tickedDishes.forEach((dish) => changeDish(dish.recipe_id, { ticked: false, logged: true }))
+  }
+
+  /**
    * Remembers the student accepted the notice and shows the camera input.
    */
   function handleAcceptNotice() {
@@ -168,7 +194,7 @@ export default function PhotoLogView({ hallId, onLogged }) {
    */
   function photoInput(className, children) {
     return (
-      <label className={analyzing ? `${className} is-disabled` : className}>
+      <label className={busy ? `${className} is-disabled` : className}>
         {children}
         {/* capture="environment" opens the back camera on phones; desktops show a file picker. */}
         <input
@@ -176,7 +202,7 @@ export default function PhotoLogView({ hallId, onLogged }) {
           type="file"
           accept="image/*"
           capture="environment"
-          disabled={analyzing}
+          disabled={busy}
           onChange={(event) => selectPhoto(event.target.files[0])}
         />
       </label>
@@ -187,7 +213,7 @@ export default function PhotoLogView({ hallId, onLogged }) {
     <section className="photo-log card">
       <div className="card-header">
         <h2 className="card-title">Log from a photo</h2>
-        {/* All inputs are disabled while analyzing, so two requests can't race each other. */}
+        {/* All inputs are disabled while analyzing or logging, so two requests can't race each other. */}
         <div className="photo-pickers">
           <label className="meal-picker">
             Day{' '}
@@ -195,13 +221,13 @@ export default function PhotoLogView({ hallId, onLogged }) {
               type="date"
               value={plateDate}
               max={today}
-              disabled={analyzing}
+              disabled={busy}
               onChange={(event) => selectDate(event.target.value)}
             />
           </label>
           <label className="meal-picker">
             Meal{' '}
-            <select value={meal} disabled={analyzing} onChange={(event) => selectMeal(event.target.value)}>
+            <select value={meal} disabled={busy} onChange={(event) => selectMeal(event.target.value)}>
               <option value="">Any</option>
               {MEALS.map((name) => (
                 <option key={name} value={name}>
@@ -254,16 +280,15 @@ export default function PhotoLogView({ hallId, onLogged }) {
               </div>
             )}
             {error && <p className="notice notice--error">{error}</p>}
-            <LogBanner result={logResult} />
-            {guesses && <GuessList guesses={guesses} loggingId={loggingId} onLog={handleLog} />}
+            {plate && <PlateList plate={plate} disabled={loggingPlate} onChange={changeDish} />}
 
             {/* Only with a saved photo: a correction is only useful linked to the photo it fixes. */}
-            {guesses && photoId != null && !searchOpen && (
+            {plate && photoId != null && !searchOpen && (
               <button type="button" className="button not-listed" onClick={openSearch}>
                 Not listed? Search {dayLabel}
               </button>
             )}
-            {guesses && photoId != null && searchOpen && (
+            {plate && photoId != null && searchOpen && (
               <>
                 {menuError && <p className="notice notice--error">{menuError}</p>}
                 {!menuItems && !menuError && <p className="notice">Loading {dayLabel}…</p>}
@@ -271,13 +296,28 @@ export default function PhotoLogView({ hallId, onLogged }) {
                   <MenuSearch
                     items={menuItems}
                     meal={meal}
-                    excludeIds={guesses.map((guess) => guess.recipe_id)}
-                    loggingId={loggingId}
-                    onLog={handleLog}
+                    excludeIds={plate.map((dish) => dish.recipe_id)}
+                    disabled={loggingPlate}
+                    onAdd={(item) => setPlate((current) => [...current, toPlateDish(item, true)])}
                     dayLabel={dayLabel}
                   />
                 )}
               </>
+            )}
+
+            {plate && photoId != null && (
+              <div className="plate-log-bar">
+                {/* Inside the bar that stays on screen, so an error is seen where the student tapped. */}
+                <LogBanner result={logResult} />
+                <button
+                  type="button"
+                  className="button button--primary plate-log"
+                  disabled={loggingPlate || tickedDishes.length === 0}
+                  onClick={logTickedDishes}
+                >
+                  {loggingPlate ? 'Logging…' : logButtonLabel(tickedDishes)}
+                </button>
+              </div>
             )}
           </div>
         </div>

@@ -101,30 +101,42 @@ export function getMenu(hall, date) {
 }
 
 /**
- * Logs that the student ate some servings of a dish.
+ * Logs that the student ate some servings of one menu dish today. Dishes from a plate photo
+ * go through logPlate() instead.
  *
  * @param {string} recipeId - e.g. "080603*4".
  * @param {number} servings - Between 0 (exclusive) and 5, e.g. 1.5.
- * @param {number|null} [photoId] - The plate photo this dish was picked from (from
- *   recognizePhoto()), which turns the log into an ML training label. Leave out for menu logs.
- * @param {number} [suggestedServings] - CLIP's portion guess for a photo guess, saved next
- *   to the chosen servings. Only sent with a photoId.
- * @param {string} [date] - "YYYY-MM-DD" the meal was eaten; leave out for today.
  * @returns {Promise<object>} The new log, with macros already multiplied by servings.
  * @example await logMeal('111*1', 2)  // -> { id: 1, name: 'Banana', servings: 2, calories: 219.6, ... }
- * @example await logMeal('111*1', 1, 7)  // same, plus photo_id: 7
- * @example await logMeal('111*1', 1.25, 7, 1.5)  // plus suggested_servings: 1.5
- * @example await logMeal('111*1', 1, 7, undefined, '2026-11-03')  // filed under Nov 3
  */
-export function logMeal(recipeId, servings, photoId, suggestedServings, date) {
-  const body = { recipe_id: recipeId, servings }
-  // Left out for today, so the server's own "today" decides (and menu logs look as before).
-  if (date) body.date = date
-  // Only send photo_id when there is one, so menu logs look exactly as before.
-  if (photoId != null) body.photo_id = photoId
-  // The API rejects a suggestion without a photo, so it only goes along with one.
-  if (photoId != null && suggestedServings != null) body.suggested_servings = suggestedServings
+export function logMeal(recipeId, servings) {
   return request('/meals', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ recipe_id: recipeId, servings }),
+  })
+}
+
+/**
+ * Logs several dishes from one plate photo in a single request. Either all are saved or none.
+ *
+ * @param {{recipe_id: string, servings: number, suggested_servings?: number}[]} dishes -
+ *   The ticked dishes. Other fields (name, score...) are not sent.
+ * @param {number} photoId - The plate photo they came from (from recognizePhoto()).
+ * @param {string} [date] - "YYYY-MM-DD" the plate was eaten; leave out for today.
+ * @returns {Promise<object[]>} The new logs, in the order sent.
+ * @example await logPlate([{ recipe_id: '111*1', servings: 1.5 }], 7)  // -> [{ id: 1, calories: 164.7, ... }]
+ */
+export function logPlate(dishes, photoId, date) {
+  // JSON.stringify drops undefined values, so a missing date or suggestion isn't sent at all.
+  const body = {
+    photo_id: photoId,
+    date,
+    dishes: dishes.map(({ recipe_id, servings, suggested_servings }) => ({
+      recipe_id, servings, suggested_servings,
+    })),
+  }
+  return request('/meals/batch', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
@@ -175,7 +187,7 @@ export function getSummary(date) {
  *   The server scrapes that day's menu first if it doesn't have it.
  * @returns {Promise<{hall: string, date: string, meal: string|null, photo_id: number|null,
  *   guesses: object[]}>} Each guess has recipe_id, name, score (0-1) and nutrition.
- *   photo_id is the saved photo (null if there were no guesses); pass it to logMeal().
+ *   photo_id is the saved photo (null if there were no guesses); pass it to logPlate().
  * @example await recognizePhoto(file, 'yahentamitsi', 'Lunch')  // -> { guesses: [{ name: 'Banana', score: 0.42, ... }] }
  * @example await recognizePhoto(file, 'yahentamitsi', 'Dinner', '2026-11-03')  // Nov 3's dinner menu
  */
