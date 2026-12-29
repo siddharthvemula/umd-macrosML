@@ -126,6 +126,39 @@ class MealLogIn(BaseModel):
         return self
 
 
+class BatchDishIn(BaseModel):
+    """One dish in a POST /meals/batch request.
+
+    Example JSON: {"recipe_id": "111*1", "servings": 1.25, "suggested_servings": 1.5}
+    """
+
+    recipe_id: str
+    servings: float = Field(gt=0, le=5)  # same limits as MealLogIn
+    suggested_servings: float | None = Field(None, gt=0, le=5)
+
+
+class MealBatchIn(BaseModel):
+    """The request body for logging several dishes from one plate at once.
+
+    The date and photo_id are given once, because the whole plate shares them.
+
+    Example JSON: {"photo_id": 7, "dishes": [{"recipe_id": "111*1", "servings": 1},
+                                             {"recipe_id": "222*1", "servings": 0.5}]}
+    """
+
+    # At least one dish; 20 is far more than fits on a plate, so a bigger list is a mistake.
+    dishes: list[BatchDishIn] = Field(min_length=1, max_length=20)
+    log_date: date | None = Field(None, alias="date")
+    photo_id: int | None = None
+
+    @model_validator(mode="after")
+    def suggestion_needs_photo(self) -> "MealBatchIn":
+        """Same rule as MealLogIn: only photo guesses have a suggestion."""
+        if self.photo_id is None and any(dish.suggested_servings is not None for dish in self.dishes):
+            raise ValueError("suggested_servings is only for dishes logged from a photo (needs photo_id)")
+        return self
+
+
 class MealLogOut(BaseModel):
     """One logged dish, with macros already multiplied by servings.
 

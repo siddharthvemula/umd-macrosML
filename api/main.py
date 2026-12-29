@@ -15,12 +15,12 @@ from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, UploadFi
 
 from api.deps import get_db, get_device_id, get_fetcher, get_photo_dir, get_scorer, get_today
 from api.schemas import (
-    DailySummaryOut, GuessOut, HallOut, MealLogIn, MealLogOut, MenuItemOut, MenuOut,
+    DailySummaryOut, GuessOut, HallOut, MealBatchIn, MealLogIn, MealLogOut, MenuItemOut, MenuOut,
     NutritionOut, RecognizeOut,
 )
 from db.database import (
-    MealLog, count_photos, delete_meal_log, get_daily_totals, get_meal_logs, get_menu, get_nutrition, log_meal,
-    photo_exists, save_photo,
+    DishToLog, MealLog, UnknownDishError, count_photos, delete_meal_log, get_daily_totals, get_meal_logs,
+    get_menu, get_nutrition, log_meal, log_meals, photo_exists, save_photo,
 )
 from ml.candidates import is_candidate
 from ml.photo_store import save_photo_file
@@ -311,6 +311,41 @@ def create_meal_log(
             status_code=404, detail=f"Can't log '{meal.recipe_id}': no nutrition stored for it."
         )
     return to_meal_log_out(log)
+
+
+@app.post("/meals/batch", status_code=201)
+def create_meal_logs(
+    batch: MealBatchIn,
+    conn: sqlite3.Connection = Depends(get_db),
+    today: date = Depends(get_today),
+    device_id: str = Depends(get_device_id),
+) -> list[MealLogOut]:
+    """Log several dishes from one plate in one request. Either all are saved or none are.
+
+    Body:
+        {"photo_id": 7, "date": "2026-10-12",
+         "dishes": [{"recipe_id": "111*1", "servings": 1, "suggested_servings": 1.5}, ...]}
+        (date, photo_id and suggested_servings are optional, as in POST /meals)
+
+    Returns:
+        201 with the new logs, in the order sent. 404 if any dish has no nutrition, or this
+        device has no such photo. 422 (automatic) for an empty list or bad servings.
+
+    Example:
+        POST /meals/batch {"dishes": [{"recipe_id": "111*1", "servings": 2}]}
+        # -> [{"id": 1, "calories": 219.6, ...}]
+    """
+    if batch.photo_id is not None and not photo_exists(conn, batch.photo_id, device_id=device_id):
+        raise HTTPException(status_code=404, detail=f"No photo with id {batch.photo_id}.")
+    dishes = [DishToLog(dish.recipe_id, dish.servings, dish.suggested_servings) for dish in batch.dishes]
+    try:
+        logs = log_meals(conn, batch.log_date or today, dishes, batch.photo_id, device_id=device_id)
+    except UnknownDishError as error:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Can't log '{error.recipe_id}': no nutrition stored for it. Nothing was logged.",
+        ) from error
+    return [to_meal_log_out(log) for log in logs]
 
 
 @app.get("/meals")

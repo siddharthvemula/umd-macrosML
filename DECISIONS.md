@@ -291,3 +291,7 @@ One or two lines per real choice: what we picked, what we didn't, and why.
 - **TTA (averaging the photo, its mirror image and two center crops) isn't a free win:** it hurt top-3 on the small CLIP and helped on the two large models.
 - **n=11 is still the limit.** One plate is 9 points, so "+10" really means two plates.
 - **No `sentencepiece` install:** SigLIP's tokenizer is loaded from the `tokenizer.json` in its Hugging Face repo instead.
+
+## Log several dishes from one photo (2026-12-29)
+- **Step 1: `POST /meals/batch` saves a whole plate in one database transaction, all or nothing.** Not chosen: the browser calling `POST /meals` once per dish, which needs no server change but can fail halfway and leave a plate half-logged. `date` and `photo_id` are sent once, since the whole plate shares them.
+- **`_insert_meal_log` inserts without committing, and `log_meal` / `log_meals` wrap it in `with conn`.** One insert query for both, and the caller decides what counts as one save. A dish without nutrition raises `UnknownDishError`, which is what makes SQLite undo the earlier dishes.
