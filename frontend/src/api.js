@@ -175,6 +175,28 @@ export function getSummary(date) {
 }
 
 /**
+ * Gets the totals for every day in a range (for the week strip), oldest first.
+ *
+ * @param {string} start - "YYYY-MM-DD".
+ * @param {string} end - "YYYY-MM-DD", included.
+ * @returns {Promise<object[]>} One summary per day, like getSummary(). Empty days are zeros.
+ * @example await getSummaryRange('2026-11-01', '2026-11-07')  // -> 7 summaries
+ */
+export function getSummaryRange(start, end) {
+  return request(`/summary/range${queryString({ start, end })}`)
+}
+
+/**
+ * Gets how many days in a row this device has logged something.
+ *
+ * @returns {Promise<{days: number}>}
+ * @example await getStreak()  // -> { days: 4 }
+ */
+export function getStreak() {
+  return request('/streak')
+}
+
+/**
  * Uploads a plate photo and gets the recognizer's top guesses from a day's menu (today by default).
  *
  * Sent as multipart form data (how browsers upload files), not JSON. We don't set

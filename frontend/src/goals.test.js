@@ -1,7 +1,7 @@
 // Tests for goals.js: loading, cleaning and saving the daily macro goals.
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { DEFAULT_GOALS, cleanGoals, loadGoals, saveGoals } from './goals.js'
+import { DEFAULT_GOALS, claimCelebration, cleanGoals, loadGoals, saveGoals } from './goals.js'
 
 describe('goals', () => {
   beforeEach(() => {
@@ -38,5 +38,14 @@ describe('goals', () => {
       throw new Error('blocked')
     })
     expect(saveGoals({ calories: 2100, protein_g: 140, carbs_g: 230, fat_g: 60 }).calories).toBe(2100)
+  })
+})
+
+describe('claimCelebration', () => {
+  it('allows one celebration per day', () => {
+    window.localStorage.clear()
+    expect(claimCelebration('2026-12-30')).toBe(true)
+    expect(claimCelebration('2026-12-30')).toBe(false)
+    expect(claimCelebration('2026-12-31')).toBe(true)
   })
 })

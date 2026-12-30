@@ -20,7 +20,7 @@ export default function PlateList({ plate, disabled, onChange }) {
       <div className="empty-state">
         <span className="empty-state-icon" aria-hidden="true">🤷</span>
         <p className="empty-state-title">No dishes with nutrition info on today's menu for this meal.</p>
-        <p className="empty-state-hint">Try another meal above, or log from the menu below.</p>
+        <p className="empty-state-hint">Try another meal above, or log from the Menu tab.</p>
       </div>
     )
   }

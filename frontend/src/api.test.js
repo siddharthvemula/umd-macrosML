@@ -7,7 +7,9 @@ import {
   deleteMeal,
   getHalls,
   getMenu,
+  getStreak,
   getSummary,
+  getSummaryRange,
   logMeal,
   logPlate,
   recognizePhoto,
@@ -35,6 +37,15 @@ describe('api', () => {
 
     expect(await getHalls()).toEqual([{ id: 'south_campus', name: 'South Campus' }])
     expect(fetchMock.mock.calls[0][0]).toBe('/api/halls')
+  })
+
+  it('asks for a range of days and for the streak', async () => {
+    const fetchMock = fakeFetch(200, [])
+    await getSummaryRange('2026-11-01', '2026-11-07')
+    await getStreak()
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      '/api/summary/range?start=2026-11-01&end=2026-11-07', '/api/streak',
+    ])
   })
 
   it('sends the same device ID header with every request', async () => {
