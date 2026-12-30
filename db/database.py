@@ -554,7 +554,9 @@ def get_totals_by_day(conn: sqlite3.Connection, start: date, end: date, *, devic
     totals_by_day = {}
     for row in rows:
         fields = dict(row)
-        totals_by_day[date.fromisoformat(fields.pop("date"))] = DailyTotals(**fields)
+        # Popped on its own line: Python evaluates the right side of an assignment first.
+        day = date.fromisoformat(fields.pop("date"))
+        totals_by_day[day] = DailyTotals(**fields)
     return totals_by_day
 
 
