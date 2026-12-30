@@ -271,14 +271,17 @@ body {
   font-weight: 600;
 }
 
-/* The open day: a quiet pill, so the rings stay the only color in the strip. */
+/* The open day: a solid red tile with a gold ring, so it's clear at a glance which day this is. */
 .day[aria-current],
 .day[aria-current]:hover {
-  background: var(--surface-2);
+  --ring: var(--brand-gold);
+  --track: rgb(255 255 255 / 30%);
+  background: var(--brand-red);
+  color: #ffffff;
 }
 
 .day[aria-current] .day-name {
-  color: var(--text);
+  color: #ffffff;
 }
 
 .day-heading {

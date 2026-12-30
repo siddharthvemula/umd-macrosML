@@ -3,7 +3,6 @@
 // the button or label next to it already says what it means.
 
 const PATHS = {
-  bolt: <path d="M13 2 5 13.5h6L10 22l9-12.5h-6.2z" fill="currentColor" />,
   protein: <path d="M3 10v4M6 7v10M18 7v10M21 10v4M6 12h12" />,
   carbs: <path d="M4 13h16a8 8 0 0 1-16 0zM8 9c0-2 2-2 2-4M14 9c0-2 2-2 2-4" />,
   fat: <path d="M12 3c4 5 6 7.5 6 11a6 6 0 0 1-12 0c0-3.5 2-6 6-11z" />,

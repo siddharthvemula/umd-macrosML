@@ -42,7 +42,7 @@ export default function MacroTotals({ summary, goals }) {
 }
 
 /**
- * The big card: calories eaten, the goal, what's left, and the gold ring.
+ * The big card: calories eaten, the goal, what's left, and the ring.
  *
  * @param {{calories: number, goal: number}} props
  * @returns {JSX.Element}
@@ -58,7 +58,8 @@ function CalorieCard({ calories, goal }) {
         <span className="calorie-left">{leftLabel(eaten, goal, '')}</span>
       </div>
       <Ring fraction={calories / goal} radius={50} stroke={8}>
-        <Icon name="bolt" size={28} />
+        {/* A fork and knife, so the ring around it reads as a dinner plate. */}
+        <Icon name="menu" size={36} />
       </Ring>
     </div>
   )
