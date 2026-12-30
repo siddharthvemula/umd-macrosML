@@ -423,7 +423,7 @@ def main() -> None:
     args = parser.parse_args()
     labels_path, photo_dir = (TRAINING_LABELS_PATH, TOOLS_PHOTO_DIR) if args.training else (LABELS_PATH, EVAL_DIR)
     # App photos were saved next to the Docker database. The hand-labeled plates' menus were
-    # scraped into the local one, and docker-data/ is missing 5 of their 8 days.
+    # scraped into the local one, and docker-data/ is missing 5 of their 7 days.
     db_path = TOOLS_DB_PATH if args.training else DB_PATH
 
     if not labels_path.exists():
@@ -441,17 +441,20 @@ def main() -> None:
     except SkippedPlateError as error:
         sys.exit(f"ERROR: {error}\nMenus were read from {db_path} (set MACROS_DB_PATH to use another database).")
 
-    from ml.recognizer import ClipScorer  # here so tests importing this file don't need CLIP
+    from ml.plate_scorer import load_app_scorer
 
     print(f"Scoring {len(plates)} of {len(photos)} labeled plates, menus from {db_path}")
-    scorer = ClipScorer()  # load once (~600 MB), reuse for every photo and wording
+    scorer = load_app_scorer()  # the model /recognize uses on this computer; reused for every wording
+    model = scorer.model.name_or_path.split("/")[-1]
+    print(f"Model: {model} on {scorer.device}")
+    # Rows before 2026-12-30 have no [model] and are CLIP ViT-B/32.
     # eval_history.csv tracks the hand-labeled set with known meals only, so its trend compares like with like.
     log_history = not args.training and not args.any_meal
     for template in TEMPLATES:
         results = score_plates(plates, scorer, template)
         print_report(template, results)
         if log_history:
-            append_history(summarize(results), template, date.today())
+            append_history(summarize(results), f"[{model}] {template}", date.today())
     if log_history:
         print(f"\nAppended results to {HISTORY_PATH.name}")
 

@@ -5,6 +5,7 @@
 #
 #   MACROS_DB_PATH       the SQLite database file      (default: data/macros.db)
 #   MACROS_PHOTO_DIR     saved plate photos            (default: ml/training_photos/)
+#   MACROS_PHOTO_DEVICE  "cpu" = use the small photo model even with a GPU (see ml/plate_scorer.py)
 #   MACROS_FRONTEND_DIR  the built React app to serve  (default: frontend/dist/)
 #
 # The export and eval tools (ml/export_training_data.py, ml/evaluate.py) use TOOLS_DB_PATH and

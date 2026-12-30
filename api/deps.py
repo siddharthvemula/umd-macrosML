@@ -1,23 +1,29 @@
 # Shared "dependencies" that FastAPI hands to endpoints: a database connection,
-# today's date, the CLIP photo scorer, the menu downloader, the folder for saved plate photos, and which
+# today's date, the photo model, the menu downloader, the folder for saved plate photos, and which
 # device (phone/browser) is asking, so each student only sees their own meals. Endpoints
 # ask for them as parameters instead of creating them, so tests can swap in a test
 # database, a fixed date, a fake scorer, a fake downloader, or a temp folder (app.dependency_overrides).
 
+import logging
 import sqlite3
 import uuid
 from datetime import date, datetime
 from functools import lru_cache
 from pathlib import Path
+from threading import Lock, Thread
 from typing import Iterator
 from zoneinfo import ZoneInfo
 
 from fastapi import Header, HTTPException
 
-from db.database import DEFAULT_DB_PATH, connect
+from db.database import DEFAULT_DB_PATH, connect, get_menu
+from ml.candidates import is_candidate
 from ml.photo_store import DEFAULT_PHOTO_DIR
-from ml.recognizer import ClipScorer, ImageTextScorer
+from ml.plate_scorer import load_app_scorer
+from ml.recognizer import ImageTextScorer, build_prompts
 from scraper.fetcher import Fetcher
+
+logger = logging.getLogger(__name__)
 
 # UMD's dining halls run on Eastern time. A server hosted elsewhere (often UTC) would
 # otherwise flip to "tomorrow's" menu at 8pm here.
@@ -52,18 +58,53 @@ def get_today() -> date:
     return datetime.now(CAMPUS_TIMEZONE).date()
 
 
-# maxsize=1: the first call loads CLIP, and every later call returns that same object.
-@lru_cache(maxsize=1)
-def get_scorer() -> ImageTextScorer:
-    """Return the CLIP scorer, loading it on the first photo instead of at server start.
+_load_app_scorer_once = lru_cache(maxsize=1)(load_app_scorer)
+_scorer_lock = Lock()
 
-    Loading takes a few seconds and ~600 MB of memory, so it happens once and is reused.
-    The server still starts instantly, and the menu/meal endpoints never pay for it.
+
+def get_scorer() -> ImageTextScorer:
+    """Return the photo model, loading it if nothing has yet (see start_warm_up).
+
+    Loading takes a few seconds and up to ~2 GB of memory, so it happens once and is reused.
 
     Example:
         def recognize_photo(scorer: ImageTextScorer = Depends(get_scorer)): ...
     """
-    return ClipScorer()
+    # lru_cache alone would let a photo that arrives during the warm-up load a second copy.
+    with _scorer_lock:
+        return _load_app_scorer_once()
+
+
+def warm_up_scorer() -> None:
+    """Load the photo model and encode the dish names of every stored menu.
+
+    The first run encodes ~1,000 names; later runs find them in the embeddings file and only
+    encode new dishes. A failure is only logged: the first photo will then do the work.
+    """
+    try:
+        scorer = get_scorer()
+        conn = connect(str(DEFAULT_DB_PATH))
+        try:
+            # Newest menus first: those are the ones students are about to photograph.
+            menus = conn.execute("SELECT DISTINCT date, hall FROM menu_entries ORDER BY date DESC").fetchall()
+            rows = [row for day, hall in menus for row in get_menu(conn, date.fromisoformat(day), hall)]
+        finally:
+            conn.close()
+        names = dict.fromkeys(row.name for row in rows if is_candidate(row))
+        scorer.warm_up(build_prompts(list(names)))
+        logger.info("Photo model ready (%d dishes)", len(names))
+    except Exception:  # a background thread has nobody to raise to
+        logger.exception("Photo model warm-up failed")
+
+
+def start_warm_up() -> None:
+    """Run warm_up_scorer in the background, so the server answers menu requests right away.
+
+    Example:
+        start_warm_up()  # returns immediately
+    """
+    # daemon: stopping the server doesn't wait for the warm-up to finish.
+    Thread(target=warm_up_scorer, name="warm-up", daemon=True).start()
 
 
 def get_fetcher() -> Fetcher:

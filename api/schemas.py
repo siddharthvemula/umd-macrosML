@@ -79,7 +79,7 @@ class GuessOut(BaseModel):
     name: str
     # Probability (0-1) among all of the meal's candidate dishes, not just these guesses.
     score: float
-    # CLIP's small / medium / large portion guess as servings: 0.75, 1.0 or 1.5.
+    # The photo model's small / medium / large portion guess as servings: 0.75, 1.0 or 1.5.
     suggested_servings: float
     nutrition: NutritionOut
 
@@ -114,7 +114,7 @@ class MealLogIn(BaseModel):
     # alias: the JSON key is "date", but a field named `date` would hide the date type.
     log_date: date | None = Field(None, alias="date")
     photo_id: int | None = None
-    # CLIP's portion guess for this dish (from POST /recognize), saved next to the chosen
+    # The photo model's portion guess for this dish (from POST /recognize), saved next to the chosen
     # servings. Same range as servings, since it's a servings amount too.
     suggested_servings: float | None = Field(None, gt=0, le=5)
 

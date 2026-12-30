@@ -113,3 +113,12 @@ def test_suggest_servings_with_no_dishes_does_not_score(image):
     scorer = FakeScorer({})
     assert suggest_servings(image, [], scorer) == {}
     assert scorer.calls == []
+
+
+def test_load_photo_turns_sideways_phone_photos_upright():
+    # Orientation 6 = "rotate me 90 degrees clockwise", what phones write for portrait photos.
+    exif = Image.Exif()
+    exif[0x0112] = 6
+    buffer = io.BytesIO()
+    Image.new("RGB", (40, 20)).save(buffer, format="JPEG", exif=exif)
+    assert load_photo(buffer.getvalue()).size == (20, 40)

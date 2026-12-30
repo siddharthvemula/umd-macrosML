@@ -301,3 +301,14 @@ One or two lines per real choice: what we picked, what we didn't, and why.
 - **The log button sticks to the bottom of the screen, with errors inside the same bar.** Five guess cards are longer than a phone screen, so a plain button and its error would be out of sight.
 - **`logMeal` (menu, one dish) lost its photo, suggestion and date arguments;** photo logs all go through the new `logPlate`. `POST /meals` still accepts them.
 - **Step 3: checked at 390px in light and dark mode** in headless Chromium, with the real server and a fake scorer: no overflow, nothing tappable under 44px, and 3 ticked dishes landed on the dashboard. Tests: 332 (225 pytest + 107 Vitest).
+
+## Experiment D: SigLIP with tiles replaces CLIP (2026-12-29)
+- **Result on all 11 plates: dishes found in the top 5 went from 13 to 26 of 35** (recall@5 38.5% -> 79.2%, top-3 72.7% -> 90.9%), at ~3 s per photo. 10 plates improved, none got worse. On new photos expect nearer 70%: we compared 768 setups on 11 plates, so some of the gain is luck. Full tables: `ml/results/experiment_d.md`.
+- **Tiles: the model looks at the whole photo plus 9 overlapping zoomed-in squares, and each view votes.** One look at a plate of four foods mostly describes the biggest. Not chosen: averaging the views' embeddings (blurs the foods together again) or finding each food first with a detector (a second model, more time).
+- **Two models, picked by hardware:** SigLIP so400m on a Mac's GPU, SigLIP base (21 of 35) without one. The big model takes 7.5 s on a CPU, and Docker can't use the Mac's GPU. Not chosen: only the small model (simpler, but finds 5 fewer dishes).
+- **Dish-name embeddings are saved in a file next to the database.** Names repeat daily, so each is encoded once. Not a database table: it's a cache that can be deleted at any time.
+- **The model loads in the background when the server starts,** not on the first photo. A photo sent in the first seconds after a restart still waits (~7 s). Not chosen: blocking the server until it's ready, which would hold up the menu too.
+- **Cereals and garnishes are no longer guessed; lettuce, onion and sliced cheese still are,** because those are on our labeled plates.
+- **Kept the old prompt wording.** Tidied dish names found 1 more dish, which is noise.
+- **Eval: a skipped plate is now an error, and the answer key no longer depends on the candidate filter.** Before, it silently scored 3 of 11 plates, and a stricter filter would have raised the score by deleting hard dishes.
+- **The 5-second rule is unchanged from Experiment C; what's new is the GPU and the saved names.**

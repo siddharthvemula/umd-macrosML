@@ -26,3 +26,6 @@ ml/training_photos/
 
 # Local Docker test data (copy of the DB + photos mounted into the container)
 docker-data/
+
+# Dish-name embeddings (a cache the server rebuilds by itself)
+dish_embeddings_*.pt
