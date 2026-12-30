@@ -10,10 +10,11 @@ import pytest
 from PIL import Image
 
 import api.main
-from api.deps import get_fetcher, get_scorer
+from api.deps import get_fetcher, get_photo_saver, get_scorer
 from api.main import MAX_PHOTO_BYTES, app
 from conftest import DEVICE, TODAY, OfflineFetcher
 from db.database import connect, get_menu, get_photo_labels, photo_exists, save_menu, save_nutrition
+from ml.photo_store import PhotoSaveError
 from scraper.label_parser import NutritionLabel
 from scraper.menu_parser import MenuItem
 
@@ -142,6 +143,18 @@ def test_photo_is_saved_with_an_id(client, db_path, photo_dir, scorer):
     conn = connect(db_path)
     assert photo_exists(conn, photo_id, device_id=DEVICE)
     conn.close()
+
+
+def test_guesses_still_come_back_when_the_photo_cannot_be_saved(client, db_path, scorer):
+    def storage_is_down(data):
+        raise PhotoSaveError("storage down")
+
+    seed_menu(db_path)
+    app.dependency_overrides[get_photo_saver] = lambda: storage_is_down
+    body = post_photo(client, png_bytes()).json()
+
+    assert body["photo_id"] is None
+    assert body["guesses"]
 
 
 def test_photo_with_no_guesses_is_not_saved(client, photo_dir, scorer):

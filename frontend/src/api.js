@@ -122,7 +122,8 @@ export function logMeal(recipeId, servings) {
  *
  * @param {{recipe_id: string, servings: number, suggested_servings?: number}[]} dishes -
  *   The ticked dishes. Other fields (name, score...) are not sent.
- * @param {number} photoId - The plate photo they came from (from recognizePhoto()).
+ * @param {number|null} photoId - The plate photo they came from (from recognizePhoto()), or null
+ *   if the server couldn't save it.
  * @param {string} [date] - "YYYY-MM-DD" the plate was eaten; leave out for today.
  * @returns {Promise<object[]>} The new logs, in the order sent.
  * @example await logPlate([{ recipe_id: '111*1', servings: 1.5 }], 7)  // -> [{ id: 1, calories: 164.7, ... }]
@@ -133,7 +134,10 @@ export function logPlate(dishes, photoId, date) {
     photo_id: photoId,
     date,
     dishes: dishes.map(({ recipe_id, servings, suggested_servings }) => ({
-      recipe_id, servings, suggested_servings,
+      recipe_id,
+      servings,
+      // The server only takes a suggestion together with the photo it came from.
+      suggested_servings: photoId == null ? undefined : suggested_servings,
     })),
   }
   return request('/meals/batch', {
@@ -209,7 +213,7 @@ export function getStreak() {
  *   The server scrapes that day's menu first if it doesn't have it.
  * @returns {Promise<{hall: string, date: string, meal: string|null, photo_id: number|null,
  *   guesses: object[]}>} Each guess has recipe_id, name, score (0-1) and nutrition.
- *   photo_id is the saved photo (null if there were no guesses); pass it to logPlate().
+ *   photo_id is the saved photo (null if there were no guesses or it couldn't be saved); pass it to logPlate().
  * @example await recognizePhoto(file, 'yahentamitsi', 'Lunch')  // -> { guesses: [{ name: 'Banana', score: 0.42, ... }] }
  * @example await recognizePhoto(file, 'yahentamitsi', 'Dinner', '2026-11-03')  // Nov 3's dinner menu
  */

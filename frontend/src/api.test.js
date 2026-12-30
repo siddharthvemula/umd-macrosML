@@ -101,6 +101,15 @@ describe('api', () => {
     })
   })
 
+  it('logPlate leaves out the suggestions when the photo was not saved', async () => {
+    const fetchMock = fakeFetch(201, [{ id: 1 }])
+    await logPlate([{ recipe_id: '111*1', servings: 1, suggested_servings: 1.5 }], null)
+
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+      photo_id: null, dishes: [{ recipe_id: '111*1', servings: 1 }],
+    })
+  })
+
   it('logPlate adds the date for a plate from a past day', async () => {
     const fetchMock = fakeFetch(201, [{ id: 1 }])
     await logPlate([{ recipe_id: '111*1', servings: 1 }], 7, '2026-11-03')

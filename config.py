@@ -8,6 +8,8 @@
 #                        It contains a password, so it's only set in Vercel's settings, never in a file.
 #   MACROS_PHOTO_DIR     saved plate photos            (default: ml/training_photos/)
 #   MACROS_PHOTO_DEVICE  "cpu" = use the small photo model even with a GPU (see ml/plate_scorer.py)
+#   BLOB_STORE_ID        Vercel's private file storage; when set, photos go there instead of a folder.
+#                        Vercel fills this in when you connect a Blob store to the project.
 #   MACROS_FRONTEND_DIR  the built React app to serve  (default: frontend/dist/)
 #
 # The export and eval tools (ml/export_training_data.py, ml/evaluate.py) use TOOLS_DB_PATH and
@@ -41,6 +43,8 @@ DB_PATH = path_from_env("MACROS_DB_PATH", PROJECT_ROOT / "data" / "macros.db")
 PHOTO_DIR = path_from_env("MACROS_PHOTO_DIR", PROJECT_ROOT / "ml" / "training_photos")
 # Neon sets this on Vercel. None means "use the SQLite file".
 DATABASE_URL = os.environ.get("DATABASE_URL", "").strip() or None
+# True on Vercel once a Blob store is connected (older stores set a token instead of an ID).
+USE_BLOB_STORAGE = bool(os.environ.get("BLOB_STORE_ID") or os.environ.get("BLOB_READ_WRITE_TOKEN"))
 FRONTEND_DIR = path_from_env("MACROS_FRONTEND_DIR", PROJECT_ROOT / "frontend" / "dist")
 
 DOCKER_DATA_DIR = PROJECT_ROOT / "docker-data"

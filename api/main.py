@@ -7,14 +7,13 @@
 # then open http://127.0.0.1:8000/docs to try the endpoints in the browser.
 
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from datetime import date, timedelta
-from pathlib import Path
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, UploadFile
 
-from api.deps import get_db, get_device_id, get_fetcher, get_photo_dir, get_scorer, get_today, start_warm_up
+from api.deps import get_db, get_device_id, get_fetcher, get_photo_saver, get_scorer, get_today, start_warm_up
 from api.schemas import (
     DailySummaryOut, GuessOut, HallOut, MealBatchIn, MealLogIn, MealLogOut, MenuItemOut, MenuOut,
     NutritionOut, RecognizeOut, StreakOut,
@@ -26,7 +25,7 @@ from db.database import (
     photo_exists, save_photo,
 )
 from ml.candidates import is_candidate
-from ml.photo_store import save_photo_file
+from ml.photo_store import PhotoSaveError
 from ml.recognizer import BadPhotoError, ImageTextScorer, load_photo, rank_menu_items, suggest_servings
 from scraper.daily_scrape import HALLS, ScrapeError, scrape_hall
 from scraper.fetcher import Fetcher
@@ -174,7 +173,7 @@ def recognize_photo(
     today: date = Depends(get_today),
     scorer: ImageTextScorer = Depends(get_scorer),
     fetcher: Fetcher = Depends(get_fetcher),
-    photo_dir: Path = Depends(get_photo_dir),
+    save_photo_bytes: Callable[[bytes], str] = Depends(get_photo_saver),
     device_id: str = Depends(get_device_id),
 ) -> RecognizeOut:
     """Guess which of a day's dishes are on a plate photo (today's, unless a date is given).
@@ -191,6 +190,7 @@ def recognize_photo(
         Top 5 guesses, best first, each with nutrition so it can be logged right away,
         plus photo_id: the photo is saved, and POST /meals with that photo_id links a
         logged dish to it as a training label.
+        photo_id is null if the photo couldn't be stored; the guesses still come back.
         guesses is [] (and photo_id null, nothing saved) if no menu exists for that day
         (or for that meal). A saved photo is filed under that day, not the upload day.
         400 for a file that isn't an image (or no X-Device-Id) or a date in the future,
@@ -242,9 +242,15 @@ def recognize_photo(
     # The file is written before the database row, so a row never points to a missing file.
     photo_id = None
     if guesses:
-        filename = save_photo_file(photo_dir, data)
+        try:
+            filename = save_photo_bytes(data)
+        except PhotoSaveError as error:
+            # The student still gets the guesses and can log them. We only lose a training photo.
+            logger.error("%s", error)
+            filename = None
         # Filed under the plate's day (that's the menu it was matched to); the cap counts the upload day.
-        photo_id = save_photo(conn, day, hall_name, meal, filename, device_id=device_id, uploaded_on=today)
+        if filename:
+            photo_id = save_photo(conn, day, hall_name, meal, filename, device_id=device_id, uploaded_on=today)
 
     return RecognizeOut(
         hall=hall, date=day, meal=meal, photo_id=photo_id,

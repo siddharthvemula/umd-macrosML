@@ -95,7 +95,7 @@ The Vite dev server forwards `/api/*` to FastAPI, so no CORS setup is needed. Th
 
 ## Tests
 
-**531 tests: 399 backend (pytest) and 132 frontend (Vitest).** All pass. Database tests run on both SQLite and Postgres; the Postgres half is skipped unless `TEST_DATABASE_URL` is set.
+**542 tests: 404 backend (pytest) and 138 frontend (Vitest).** All pass. Database tests run on both SQLite and Postgres; the Postgres half is skipped unless `TEST_DATABASE_URL` is set.
 
 ```bash
 .venv/bin/python -m pytest          # scraper, database, API, recognizer, evaluation, Docker config

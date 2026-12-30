@@ -7,18 +7,19 @@
 import logging
 import uuid
 from datetime import date, datetime
-from functools import lru_cache
+from functools import lru_cache, partial
 from pathlib import Path
 from threading import Lock, Thread
-from typing import Iterator
+from typing import Callable, Iterator
 from zoneinfo import ZoneInfo
 
-from fastapi import Header, HTTPException
+from fastapi import Depends, Header, HTTPException
 
+from config import USE_BLOB_STORAGE
 from db.connection import Connection, DatabaseUnavailableError
 from db.database import DEFAULT_DATABASE, connect, get_menu
 from ml.candidates import is_candidate
-from ml.photo_store import DEFAULT_PHOTO_DIR
+from ml.photo_store import DEFAULT_PHOTO_DIR, save_photo_file, save_photo_to_blob
 from ml.plate_scorer import load_app_scorer
 from ml.recognizer import ImageTextScorer, build_prompts
 from scraper.fetcher import Fetcher
@@ -130,6 +131,21 @@ def get_photo_dir() -> Path:
         get_photo_dir()  # -> Path(".../ml/training_photos")
     """
     return DEFAULT_PHOTO_DIR
+
+
+def get_photo_saver(photo_dir: Path = Depends(get_photo_dir)) -> Callable[[bytes], str]:
+    """Return the function that stores an uploaded photo and gives back its file name.
+
+    Vercel keeps no files between visits, so there it's an upload to Vercel's private storage.
+    Everywhere else it writes to the photo folder.
+
+    Example:
+        save = get_photo_saver(Path("ml/training_photos"))
+        save(jpeg_bytes)  # -> "3f2a9c...e1.jpg"
+    """
+    if USE_BLOB_STORAGE:
+        return save_photo_to_blob
+    return partial(save_photo_file, photo_dir)
 
 
 def get_device_id(x_device_id: str | None = Header(None)) -> str:
