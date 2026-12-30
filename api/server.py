@@ -11,6 +11,7 @@ from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
 from api.main import app as api_app
+from api.main import lifespan
 from config import FRONTEND_DIR
 
 
@@ -40,7 +41,8 @@ def create_server(frontend_dir: Path | None = None) -> FastAPI:
             f"No built frontend in {frontend_dir}. Run `npm run build` in frontend/ first."
         )
 
-    server = FastAPI(title="UMD Dining Macro Tracker", docs_url=None, redoc_url=None)
+    # Startup code of a mounted app never runs, so the outer app needs the API's lifespan too.
+    server = FastAPI(title="UMD Dining Macro Tracker", docs_url=None, redoc_url=None, lifespan=lifespan)
     # Order matters: mounts are checked top to bottom, so /api must come before the
     # catch-all "/" or the React files would swallow every API request.
     server.mount("/api", api_app)

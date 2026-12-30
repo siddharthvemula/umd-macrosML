@@ -1,5 +1,5 @@
 # Packs the whole app into one image any host can run: the FastAPI server, CPU-only
-# torch, the CLIP model, and the built React frontend (served by FastAPI at "/").
+# torch, the SigLIP photo model, and the built React frontend (served by FastAPI at "/").
 # The database and saved photos are NOT in the image: they live in /data, a folder
 # mounted from outside, so they survive rebuilds and redeploys.
 #
@@ -37,12 +37,12 @@ RUN pip install --index-url https://download.pytorch.org/whl/cpu torch==2.14.1
 COPY requirements.txt .
 RUN pip install -r requirements.txt
 
-# Download CLIP now, while building, so the image already has it: the server starts
+# Download the photo model now, while building, so the image already has it: the server starts
 # fast and never depends on Hugging Face being reachable. The name must match
-# ml/recognizer.py's MODEL_NAME.
-RUN python -c "from transformers import CLIPModel, CLIPProcessor; \
-name = 'openai/clip-vit-base-patch32'; \
-CLIPModel.from_pretrained(name); CLIPProcessor.from_pretrained(name)"
+# ml/plate_scorer.py's CPU_MODEL (containers have no Mac GPU, so the big one is never used).
+RUN python -c "from transformers import AutoImageProcessor, AutoModel, PreTrainedTokenizerFast; \
+name = 'google/siglip-base-patch16-224'; \
+[c.from_pretrained(name) for c in (AutoModel, AutoImageProcessor, PreTrainedTokenizerFast)]"
 # From here on, transformers only reads the local copy and never goes online.
 ENV HF_HUB_OFFLINE=1
 

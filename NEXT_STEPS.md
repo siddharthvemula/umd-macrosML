@@ -3,12 +3,13 @@
 ## Current status (2026-12-29)
 
 - Done: scraper, API, React frontend, zero-shot CLIP photo guesses (ML v1), deploy prep (device IDs, privacy notice, photo metadata stripping, Docker image) and UI polish.
-- 332 tests pass (225 pytest + 107 Vitest).
+- 371 tests pass (264 pytest + 107 Vitest).
 - Added 2026-12-29: tick several dishes on a photo and log them with one button (`POST /meals/batch`). README screenshots still show the old photo screen; retake them.
 - Added 2026-10-23: condiment filter for CLIP, portion stepper with CLIP portion suggestions, `scripts/demo.sh`. Menus scraped through 2026-10-30.
 - Eval set is 11 labeled plates (2026-11-04): top-1 54.5% / top-3 72.7% / recall@5 38.5%. Menus scraped through 2026-11-04.
 - Phase B (2026-11-10): tried ingredients in the prompt, prompt-wording ensembles and meal-only candidates; none beat the baseline, so no code changed (see DECISIONS.md).
 - Experiment C (2026-12-29): tried SigLIP, CLIP ViT-L/14, a history prior and test-time augmentation. None met the adoption rule, so the app is unchanged. Best: SigLIP so400m + TTA, top-3 90.9% / recall@5 56.7%, but 10.3 s/photo (see `ml/results/experiment_c.md`).
+- Experiment D (2026-12-29): SigLIP looking at the plate in tiles replaced CLIP. Dishes found: 13 -> 26 of 35 on a Mac's GPU, 21 of 35 in Docker (see `ml/results/experiment_d.md`).
 - Photo screen has a Day picker (2026-11-10): upload a plate from a past day; its menu is scraped automatically if missing, and the meal and training photo are saved under that day.
 - Not hosted yet. To share it, run it in Docker on the Mac and expose it with a temporary Cloudflare tunnel.
 
@@ -58,5 +59,7 @@ cloudflared tunnel --url http://127.0.0.1:8080 --protocol http2
 3. **Share with the club.** Send them the tunnel URL and collect feedback and usage.
 4. ~~**Filter condiments from the CLIP candidates.**~~ Done 2026-10-23 (`ml/candidates.py`). Results are in `DECISIONS.md`: no change for the best wording on 3 photos. Re-check once more photos are labeled.
 5. **Real hosting.** Deploy the Docker image (Fly.io is the leading option; see the Deploy section of `DECISIONS.md`), with a mounted volume for `/data` and a scheduled daily scrape.
-6. **Try caching dish-name embeddings for SigLIP so400m + TTA.** It was the only variant to pass on accuracy, and most of its 10.3 s goes to encoding dish names that repeat for every photo of a menu. Measure the whole `/recognize` request, including the portion call, and memory (3.5 GB model). More labeled plates (task 1) should come first, since its top-3 gain is only 2 plates.
-7. **Fix the hand-labeled eval's default database.** `python -m ml.evaluate` now reads `docker-data/macros.db`, which has no Oct 31 - Nov 4 menus, so it skips 8 of the 11 plates. Until then, run `MACROS_DB_PATH=data/macros.db .venv/bin/python -m ml.evaluate`.
+6. ~~**Cache dish-name embeddings for SigLIP so400m.**~~ Done 2026-12-29 (`ml/plate_scorer.py`).
+7. ~~**Fix the hand-labeled eval's default database.**~~ Done 2026-12-29; it now stops if any plate can't be scored.
+8. **Rebuild and test the Docker image.** The Dockerfile now downloads SigLIP base, but it hasn't been built since the change.
+9. **Check portion suggestions.** The new model suggests smaller portions than CLIP did, and we have no measured portions to say which is right.

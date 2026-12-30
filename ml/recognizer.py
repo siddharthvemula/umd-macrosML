@@ -1,6 +1,7 @@
 # Plate photo recognizer (Phase 4, ML v1).
 # Ranks a dining hall's menu dishes by how likely each one is on a plate photo, using
-# zero-shot CLIP: no training, just image-text similarity against the dish names.
+# a zero-shot model: no training, just image-text similarity against the dish names.
+# The app's model is ml/plate_scorer.py; ClipScorer below is the first version, kept to compare against.
 # Knows nothing about the database or HTTP; the eval script (Step 3) and the
 # /recognize endpoint (Step 4) fetch the menu and pass the dish names in.
 
@@ -9,13 +10,13 @@ from dataclasses import dataclass
 from typing import Protocol
 
 import torch
-from PIL import Image, UnidentifiedImageError
+from PIL import Image, ImageOps, UnidentifiedImageError
 
 MODEL_NAME = "openai/clip-vit-base-patch32"
 # "a photo of X" matches how CLIP's training captions were worded; Step 3 compares others.
 DEFAULT_TEMPLATE = "a photo of {name}, a dining hall dish"
 
-# Portion sizes CLIP picks between, and the servings each one suggests. Medium comes first
+# Portion sizes the model picks between, and the servings each one suggests. Medium comes first
 # so a tie (no real signal) suggests a normal 1x serving.
 PORTION_SERVINGS = {"medium": 1.0, "small": 0.75, "large": 1.5}
 PORTION_TEMPLATE = "a {size} portion of {name} on a plate"
@@ -36,7 +37,7 @@ class Guess:
 class ImageTextScorer(Protocol):
     """Anything that can score how well each text matches an image.
 
-    The real one is ClipScorer; tests pass a fake, so they never load the model.
+    The app's is ml.plate_scorer.PlateScorer; tests pass a fake, so they never load the model.
     """
 
     def score(self, image: Image.Image, texts: list[str]) -> list[float]:
@@ -45,7 +46,7 @@ class ImageTextScorer(Protocol):
 
 
 class ClipScorer:
-    """The real scorer: CLIP from Hugging Face, loaded once and reused for every photo."""
+    """The first version's scorer: CLIP, one look at the whole photo. The app no longer uses it."""
 
     def __init__(self, model_name: str = MODEL_NAME) -> None:
         """Load the CLIP model and its processor.
@@ -89,7 +90,7 @@ def load_photo(data: bytes) -> Image.Image:
         data: raw bytes of a JPEG/PNG/etc. file.
 
     Returns:
-        The image in RGB (phone photos can be RGBA or grayscale; CLIP expects RGB).
+        The image the right way up, in RGB (photos can be RGBA or grayscale; the models expect RGB).
 
     Raises:
         BadPhotoError: if the bytes are empty or not a readable image.
@@ -101,9 +102,10 @@ def load_photo(data: bytes) -> Image.Image:
         raise BadPhotoError("The photo is empty.")
     try:
         image = Image.open(io.BytesIO(data))
-        # Image.open only reads the header; convert() decodes the pixels, so a truncated
+        # Phones often store a portrait photo sideways plus a "turn me" tag. Without this,
+        # the model sees the plate on its side. This also decodes the pixels, so a truncated
         # file fails here instead of later inside the model.
-        return image.convert("RGB")
+        return ImageOps.exif_transpose(image).convert("RGB")
     except (UnidentifiedImageError, OSError) as error:
         raise BadPhotoError("That file isn't a readable image.") from error
 

@@ -4,7 +4,7 @@
 import pytest
 
 from db.database import MenuRow
-from ml.candidates import is_candidate, is_condiment
+from ml.candidates import is_candidate, is_condiment, is_garnish
 from scraper.label_parser import NutritionLabel
 
 LABEL = NutritionLabel(
@@ -51,3 +51,23 @@ def test_candidate_needs_nutrition_and_not_condiment():
     assert is_candidate(MenuRow("Spanish Rice", "1*1", "Grill", "Lunch", LABEL))
     assert not is_candidate(MenuRow("Spanish Rice", "1*1", "Grill", "Lunch", None))
     assert not is_candidate(MenuRow("Ranch Dressing", "2*1", "Grill", "Lunch", LABEL))
+
+
+@pytest.mark.parametrize("name", [
+    "Chopped Ginger", "Cereal Rice Chex", "Special K Berry", "Lime Wedges", "Pickled Red Onions",
+    "Annie's Balsamic Vinaigrette (purple)", "Chicken Ramen/Pho Broth",
+])
+def test_cereals_and_garnishes_are_not_candidates(name):
+    assert is_garnish(name)
+    assert not is_candidate(MenuRow(name, "1*1", "Woks", "Lunch", LABEL))
+
+
+@pytest.mark.parametrize("name", [
+    "Shredded Lettuce", "Sliced Red Onion",       # toppings that really are on our plates
+    "Orange Wedges",                              # fruit, unlike lime wedges
+    "Roasted Potato Bacon Salad with Dijon Vinaigrette",
+    "Chinese Vinaigrette Stir Fry Napa Cabbage",
+    "Cowboy Burger w/ Pickle & Crispy Onion",
+])
+def test_dishes_that_only_sound_like_garnishes_are_kept(name):
+    assert not is_garnish(name)

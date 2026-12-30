@@ -8,12 +8,14 @@
 
 import logging
 import sqlite3
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from datetime import date
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, UploadFile
 
-from api.deps import get_db, get_device_id, get_fetcher, get_photo_dir, get_scorer, get_today
+from api.deps import get_db, get_device_id, get_fetcher, get_photo_dir, get_scorer, get_today, start_warm_up
 from api.schemas import (
     DailySummaryOut, GuessOut, HallOut, MealBatchIn, MealLogIn, MealLogOut, MenuItemOut, MenuOut,
     NutritionOut, RecognizeOut,
@@ -30,7 +32,15 @@ from scraper.fetcher import Fetcher
 
 logger = logging.getLogger(__name__)
 
-app = FastAPI(title="UMD Dining Macro Tracker")
+
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    """Start loading the photo model as soon as the server starts (FastAPI calls this)."""
+    start_warm_up()
+    yield
+
+
+app = FastAPI(title="UMD Dining Macro Tracker", lifespan=lifespan)
 
 
 def hall_id(hall_name: str) -> str:
@@ -51,7 +61,7 @@ def health_check(conn: sqlite3.Connection = Depends(get_db)) -> dict[str, str]:
     """Tell a hosting service the server is up and can reach its database.
 
     Hosts call this every few seconds and restart the server if it stops answering.
-    It runs a trivial query instead of loading CLIP, so it stays fast.
+    It runs a trivial query instead of using the photo model, so it stays fast.
 
     Example:
         GET /health  # -> {"status": "ok"}
@@ -150,7 +160,7 @@ def read_item_nutrition(recipe_id: str, conn: sqlite3.Connection = Depends(get_d
     return NutritionOut.model_validate(label)
 
 
-# A plain `def`, not `async def`: CLIP is slow CPU work, and FastAPI runs plain `def`
+# A plain `def`, not `async def`: the photo model is slow work, and FastAPI runs plain `def`
 # endpoints on a worker thread, so one photo doesn't freeze the server for other requests.
 @app.post("/recognize")
 def recognize_photo(
@@ -194,7 +204,7 @@ def recognize_photo(
     day = plate_date or today
     if day > today:
         raise HTTPException(status_code=400, detail="Pick today or an earlier day: that menu hasn't been served yet.")
-    # Checked before running CLIP, so a device over the cap costs the server almost nothing.
+    # Checked before running the photo model, so a device over the cap costs the server almost nothing.
     if count_photos(conn, today, device_id=device_id) >= MAX_PHOTOS_PER_DAY:
         raise HTTPException(
             status_code=429,
@@ -212,8 +222,8 @@ def recognize_photo(
     # After the photo is known to be valid, so a junk upload can't trigger a scrape of UMD's site.
     ensure_menu_stored(conn, fetcher, hall_name, day)
 
-    # is_candidate drops dishes with no nutrition (can't be logged) and condiments/Salad
-    # Bar toppings (they crowd real dishes out of the top 5). Case-insensitive meal match.
+    # is_candidate drops dishes with no nutrition (can't be logged) and condiments, cereals,
+    # garnishes and Salad Bar toppings (they crowd real dishes out of the top 5). Case-insensitive meal match.
     candidates = [
         row for row in get_menu(conn, day, hall_name)
         if is_candidate(row) and (meal is None or row.meal.lower() == meal.lower())
