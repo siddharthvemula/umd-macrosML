@@ -5,7 +5,7 @@ import torch
 from db.database import MenuRow
 from ml.experiment_d import FILTERS, clean_name, combine, compare
 from ml.evaluate import score_photo
-from ml.plate_scorer import average_votes
+from ml.votes import average_votes
 from ml.recognizer import Guess
 from test_candidates import LABEL
 
@@ -33,7 +33,7 @@ def test_max_keeps_a_dish_only_one_view_sees():
 def test_experiment_and_app_average_votes_the_same_way():
     views = torch.nn.functional.normalize(torch.rand(4, 8, generator=torch.manual_seed(0)), dim=1)
     texts = torch.nn.functional.normalize(torch.rand(6, 8, generator=torch.manual_seed(1)), dim=1)
-    assert torch.allclose(combine(views, texts, "prob", 20.0), average_votes(views, texts, 20.0).exp(), atol=1e-6)
+    assert torch.allclose(combine(views, texts, "prob", 20.0), torch.from_numpy(average_votes(views.numpy(), texts.numpy(), 20.0)).exp().float(), atol=1e-6)
 
 
 def test_compare_counts_plates_that_changed():

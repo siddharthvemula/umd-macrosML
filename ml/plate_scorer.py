@@ -16,6 +16,7 @@ import torch
 from PIL import Image
 
 from config import DB_PATH
+from ml.votes import average_votes
 
 logger = logging.getLogger(__name__)
 
@@ -48,27 +49,6 @@ def plate_tiles(image: Image.Image, grid: int = TILE_GRID, share: float = TILE_S
     size = round(side * share)
     steps = [round(i * (side - size) / (grid - 1)) for i in range(grid)]
     return [image.crop((left + x, top + y, left + x + size, top + y + size)) for y in steps for x in steps]
-
-
-def average_votes(views: torch.Tensor, texts: torch.Tensor, scale: float) -> torch.Tensor:
-    """Let each view split 1 vote over the texts (a softmax), then average the views.
-
-    Args:
-        views: one embedding per view (rows of length 1).
-        texts: one embedding per text (rows of length 1).
-        scale: the model's learned multiplier for similarities.
-
-    Returns:
-        The log of each text's average vote. rank_menu_items applies a softmax to scores,
-        and the softmax of these logs gives the averages back.
-
-    Example:
-        # one view is all fries, the other all rice: each food gets half the votes
-        average_votes(torch.eye(2), torch.eye(2), 100.0).exp()  # -> [0.5, 0.5]
-    """
-    votes = (views @ texts.T * scale).log_softmax(dim=1)
-    # Averaging in log space (logsumexp) keeps tiny probabilities from rounding to 0.
-    return votes.logsumexp(dim=0) - torch.tensor(float(len(views))).log()
 
 
 class PlateScorer:
@@ -129,7 +109,7 @@ class PlateScorer:
         if not texts:
             return []
         with self._lock:
-            return average_votes(self._embed_photo(image), self.embed_texts(texts), self.scale).tolist()
+            return average_votes(self._embed_photo(image).numpy(), self.embed_texts(texts).numpy(), self.scale).tolist()
 
     def embed_texts(self, texts: list[str]) -> torch.Tensor:
         """Encode prompts into one length-1 vector each (rows), reusing remembered ones."""
@@ -176,7 +156,7 @@ class PlateScorer:
         """Run the image half of the model."""
         pixels = self.image_processor(images=images, return_tensors="pt")["pixel_values"]
         with torch.no_grad():
-            return _unit_rows(self.model.get_image_features(pixel_values=pixels.to(self.device, self.dtype)))
+            return unit_rows(self.model.get_image_features(pixel_values=pixels.to(self.device, self.dtype)))
 
     def _encode_texts(self, texts: list[str]) -> torch.Tensor:
         """Run the text half of the model (skipped for remembered prompts)."""
@@ -185,10 +165,10 @@ class PlateScorer:
             texts, return_tensors="pt", padding="max_length", truncation=True, max_length=self.max_tokens
         )
         with torch.no_grad():
-            return _unit_rows(self.model.get_text_features(input_ids=tokens["input_ids"].to(self.device)))
+            return unit_rows(self.model.get_text_features(input_ids=tokens["input_ids"].to(self.device)))
 
 
-def _unit_rows(output) -> torch.Tensor:
+def unit_rows(output) -> torch.Tensor:
     """Scale embeddings to length 1, on the CPU. transformers 5 wraps them in an object; older versions don't."""
     vectors = output if isinstance(output, torch.Tensor) else output.pooler_output
     return torch.nn.functional.normalize(vectors.float(), dim=1).cpu()

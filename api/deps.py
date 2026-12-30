@@ -15,12 +15,12 @@ from zoneinfo import ZoneInfo
 
 from fastapi import Depends, Header, HTTPException
 
-from config import USE_BLOB_STORAGE
+from api.remote_scorer import RemotePlateScorer
+from config import PHOTO_MODEL_URL, USE_BLOB_STORAGE
 from db.connection import Connection, DatabaseUnavailableError
 from db.database import DEFAULT_DATABASE, connect, get_menu
 from ml.candidates import is_candidate
 from ml.photo_store import DEFAULT_PHOTO_DIR, save_photo_file, save_photo_to_blob
-from ml.plate_scorer import load_app_scorer
 from ml.recognizer import ImageTextScorer, build_prompts
 from scraper.fetcher import Fetcher
 
@@ -63,17 +63,51 @@ def get_today() -> date:
     return datetime.now(CAMPUS_TIMEZONE).date()
 
 
-_load_app_scorer_once = lru_cache(maxsize=1)(load_app_scorer)
+# Photos the whole site may send to the model per day on Vercel. Its free plan has 4 hours of
+# computing a month and pauses the site past that. A photo takes ~3 s, up to ~13 s (an estimate)
+# if the model has to load first, so 30 a day stays under 4 hours even in the worst case.
+SITE_PHOTOS_PER_DAY = 30
+
+
+@lru_cache(maxsize=1)
+def _load_app_scorer_once() -> ImageTextScorer:
+    """Load the photo model inside this program. Only on a laptop or in Docker, never on Vercel."""
+    # Imported here because it brings in torch, which the API on Vercel doesn't have.
+    from ml.plate_scorer import load_app_scorer
+
+    return load_app_scorer()
+
+
 _scorer_lock = Lock()
 
 
-def get_scorer() -> ImageTextScorer:
+def get_scorer(conn: Connection = Depends(get_db)) -> ImageTextScorer:
+    """Return what scores photos: the photo service on Vercel, else a model in this program.
+
+    Example:
+        def recognize_photo(scorer: ImageTextScorer = Depends(get_scorer)): ...
+    """
+    if PHOTO_MODEL_URL:
+        return RemotePlateScorer(PHOTO_MODEL_URL, conn)
+    return get_local_scorer()
+
+
+def get_site_photo_limit() -> int | None:
+    """Return how many photos everyone together may upload per day, or None for no limit.
+
+    Example:
+        get_site_photo_limit()  # -> None on a laptop, 30 on Vercel
+    """
+    return SITE_PHOTOS_PER_DAY if PHOTO_MODEL_URL else None
+
+
+def get_local_scorer() -> ImageTextScorer:
     """Return the photo model, loading it if nothing has yet (see start_warm_up).
 
     Loading takes a few seconds and up to ~2 GB of memory, so it happens once and is reused.
 
     Example:
-        def recognize_photo(scorer: ImageTextScorer = Depends(get_scorer)): ...
+        get_local_scorer().score(image, ["a photo of Rice"])
     """
     # lru_cache alone would let a photo that arrives during the warm-up load a second copy.
     with _scorer_lock:
@@ -87,7 +121,7 @@ def warm_up_scorer() -> None:
     encode new dishes. A failure is only logged: the first photo will then do the work.
     """
     try:
-        scorer = get_scorer()
+        scorer = get_local_scorer()
         conn = connect(DEFAULT_DATABASE)
         try:
             # Newest menus first: those are the ones students are about to photograph.
@@ -108,6 +142,8 @@ def start_warm_up() -> None:
     Example:
         start_warm_up()  # returns immediately
     """
+    if PHOTO_MODEL_URL:
+        return  # the model is in another program, which loads it by itself
     # daemon: stopping the server doesn't wait for the warm-up to finish.
     Thread(target=warm_up_scorer, name="warm-up", daemon=True).start()
 

@@ -13,14 +13,17 @@ from datetime import date, timedelta
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, UploadFile
 
-from api.deps import get_db, get_device_id, get_fetcher, get_photo_saver, get_scorer, get_today, start_warm_up
+from api.deps import (
+    get_db, get_device_id, get_fetcher, get_photo_saver, get_scorer, get_site_photo_limit, get_today, start_warm_up,
+)
 from api.schemas import (
     DailySummaryOut, GuessOut, HallOut, MealBatchIn, MealLogIn, MealLogOut, MenuItemOut, MenuOut,
     NutritionOut, RecognizeOut, StreakOut,
 )
+from api.remote_scorer import PhotoModelError
 from db.connection import Connection
 from db.database import (
-    DailyTotals, DishToLog, MealLog, UnknownDishError, count_photos, delete_meal_log, get_daily_totals,
+    DailyTotals, DishToLog, MealLog, UnknownDishError, claim_photo_scan, count_photos, delete_meal_log, get_daily_totals,
     get_logged_days, get_meal_logs, get_menu, get_nutrition, get_totals_by_day, log_meal, log_meals,
     photo_exists, save_photo,
 )
@@ -173,6 +176,7 @@ def recognize_photo(
     today: date = Depends(get_today),
     scorer: ImageTextScorer = Depends(get_scorer),
     fetcher: Fetcher = Depends(get_fetcher),
+    site_limit: int | None = Depends(get_site_photo_limit),
     save_photo_bytes: Callable[[bytes], str] = Depends(get_photo_saver),
     device_id: str = Depends(get_device_id),
 ) -> RecognizeOut:
@@ -195,7 +199,8 @@ def recognize_photo(
         (or for that meal). A saved photo is filed under that day, not the upload day.
         400 for a file that isn't an image (or no X-Device-Id) or a date in the future,
         413 if it's over 10 MB, 404 for an unknown hall,
-        429 if this device already uploaded 20 photos today.
+        429 if this device already uploaded 20 photos today, or (on Vercel) if the whole site
+        used up its daily photos, 503 if the photo model can't be reached.
 
     Example:
         POST /recognize  photo=plate.jpg, hall=yahentamitsi, meal=Lunch
@@ -234,9 +239,22 @@ def recognize_photo(
     for row in candidates:
         rows_by_name.setdefault(row.name, row)
 
-    guesses = rank_menu_items(image, list(rows_by_name), scorer)
-    # Only the 5 guesses get a portion size, not all ~130 candidates (3 prompts each).
-    servings = suggest_servings(image, [guess.name for guess in guesses], scorer)
+    # Last check before the expensive part, so only photos the model really reads are counted.
+    if rows_by_name and site_limit is not None and not claim_photo_scan(conn, today, site_limit):
+        raise HTTPException(
+            status_code=429,
+            detail="Everyone together used up today's free photo scans. Log from the menu instead.",
+        )
+
+    try:
+        guesses = rank_menu_items(image, list(rows_by_name), scorer)
+        # Only the 5 guesses get a portion size, not all ~130 candidates (3 prompts each).
+        servings = suggest_servings(image, [guess.name for guess in guesses], scorer)
+    except PhotoModelError as error:
+        logger.error("%s", error)
+        raise HTTPException(
+            status_code=503, detail="The photo model isn't answering. Try again in a minute, or log from the menu."
+        ) from error
 
     # Save only photos someone could label: with no guesses there's no menu to pick from.
     # The file is written before the database row, so a row never points to a missing file.

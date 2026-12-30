@@ -9,8 +9,10 @@ import io
 from dataclasses import dataclass
 from typing import Protocol
 
-import torch
+import numpy as np
 from PIL import Image, ImageOps, UnidentifiedImageError
+
+from ml.votes import log_softmax
 
 MODEL_NAME = "openai/clip-vit-base-patch32"
 # "a photo of X" matches how CLIP's training captions were worded; Step 3 compares others.
@@ -78,6 +80,8 @@ class ClipScorer:
             scorer.score(image, ["a photo of Rice", "a photo of Salad"])  # -> [24.1, 19.8]
         """
         inputs = self.processor(text=texts, images=image, return_tensors="pt", padding=True)
+        import torch
+
         with torch.no_grad():  # inference only, so skip tracking gradients
             logits = self.model(**inputs).logits_per_image[0]
         return logits.tolist()
@@ -158,7 +162,7 @@ def rank_menu_items(
     raw_scores = scorer.score(image, build_prompts(names, template))
     # Softmax turns raw similarities into probabilities that sum to 1, which are
     # easier to read and compare than CLIP's raw numbers.
-    probabilities = torch.tensor(raw_scores).softmax(dim=0).tolist()
+    probabilities = np.exp(log_softmax(np.array(raw_scores, dtype=float))).tolist()
 
     ranked = sorted(zip(names, probabilities), key=lambda pair: pair[1], reverse=True)
     return [Guess(name=name, score=score) for name, score in ranked[:top_k]]

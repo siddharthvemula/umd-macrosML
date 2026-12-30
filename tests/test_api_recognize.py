@@ -10,8 +10,9 @@ import pytest
 from PIL import Image
 
 import api.main
-from api.deps import get_fetcher, get_photo_saver, get_scorer
+from api.deps import get_fetcher, get_photo_saver, get_scorer, get_site_photo_limit, get_today
 from api.main import MAX_PHOTO_BYTES, app
+from api.remote_scorer import PhotoModelError
 from conftest import DEVICE, TODAY, OfflineFetcher
 from db.database import connect, get_menu, get_photo_labels, photo_exists, save_menu, save_nutrition
 from ml.photo_store import PhotoSaveError
@@ -327,3 +328,25 @@ def test_daily_cap_counts_the_upload_day_so_old_dates_cannot_dodge_it(client, db
 
     assert post_photo(client, png_bytes(), date=PAST.isoformat()).status_code == 429
     assert post_photo(client, png_bytes()).status_code == 429  # the cap is per upload day, whatever the plate's day
+
+
+def test_site_wide_limit_stops_everyone_until_tomorrow(client, db_path, scorer):
+    seed_menu(db_path)
+    app.dependency_overrides[get_site_photo_limit] = lambda: 2
+
+    assert [post_photo(client, png_bytes()).status_code for _ in range(3)] == [200, 200, 429]
+    app.dependency_overrides[get_today] = lambda: TODAY + timedelta(days=1)
+    seed_menu_on(db_path, TODAY + timedelta(days=1))
+    assert post_photo(client, png_bytes()).status_code == 200
+
+
+def test_photo_model_being_down_is_503(client, db_path):
+    class DownScorer:
+        def score(self, image, texts):
+            raise PhotoModelError("down")
+
+    seed_menu(db_path)
+    app.dependency_overrides[get_scorer] = lambda: DownScorer()
+    response = post_photo(client, png_bytes())
+    assert response.status_code == 503
+    assert "log from the menu" in response.json()["detail"]

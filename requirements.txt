@@ -5,6 +5,7 @@ fastapi==0.143.0
 uvicorn==0.54.0
 httpx==0.28.1
 psycopg[binary]==3.3.11
+numpy==2.6.0
 torch==2.14.1
 transformers==5.19.0
 Pillow==12.3.0
