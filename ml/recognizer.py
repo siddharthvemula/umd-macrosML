@@ -130,6 +130,16 @@ def build_prompts(names: list[str], template: str = DEFAULT_TEMPLATE) -> list[st
     return [template.format(name=name) for name in names]
 
 
+def portion_prompts(names: list[str]) -> list[str]:
+    """List the prompts suggest_servings needs: one per portion size, for each dish.
+
+    Example:
+        portion_prompts(["Rice"])
+        # -> ["a medium portion of Rice on a plate", "a small portion ...", "a large portion ..."]
+    """
+    return [PORTION_TEMPLATE.format(size=size, name=name) for name in names for size in PORTION_SERVINGS]
+
+
 def rank_menu_items(
     image: Image.Image,
     dish_names: list[str],
@@ -190,9 +200,8 @@ def suggest_servings(image: Image.Image, dish_names: list[str], scorer: ImageTex
     if not names:
         return {}
     sizes = list(PORTION_SERVINGS)
-    prompts = [PORTION_TEMPLATE.format(size=size, name=name) for name in names for size in sizes]
     # One call for every dish, so CLIP reads the photo once instead of once per dish.
-    raw_scores = scorer.score(image, prompts)
+    raw_scores = scorer.score(image, portion_prompts(names))
 
     suggestions = {}
     for index, name in enumerate(names):

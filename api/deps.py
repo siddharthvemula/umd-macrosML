@@ -5,6 +5,7 @@
 # database, a fixed date, a fake scorer, a fake downloader, or a temp folder (app.dependency_overrides).
 
 import logging
+import secrets
 import uuid
 from datetime import date, datetime
 from functools import lru_cache, partial
@@ -16,7 +17,7 @@ from zoneinfo import ZoneInfo
 from fastapi import Depends, Header, HTTPException
 
 from api.remote_scorer import RemotePlateScorer
-from config import PHOTO_MODEL_URL, USE_BLOB_STORAGE
+from config import CRON_SECRET, PHOTO_MODEL_URL, USE_BLOB_STORAGE
 from db.connection import Connection, DatabaseUnavailableError
 from db.database import DEFAULT_DATABASE, connect, get_menu
 from ml.candidates import is_candidate
@@ -182,6 +183,24 @@ def get_photo_saver(photo_dir: Path = Depends(get_photo_dir)) -> Callable[[bytes
     if USE_BLOB_STORAGE:
         return save_photo_to_blob
     return partial(save_photo_file, photo_dir)
+
+
+def require_cron_secret(authorization: str | None = Header(None)) -> None:
+    """Let a request through only if it carries the CRON_SECRET, as Vercel's scheduler does.
+
+    Without this, anyone could make our server scrape UMD's site over and over.
+
+    Raises:
+        HTTPException 401: if the secret is missing, wrong, or not set up on this server.
+
+    Example:
+        require_cron_secret("Bearer the-secret")  # -> None (allowed)
+    """
+    # compare_digest takes the same time however wrong the guess is, so timing gives nothing away.
+    # Compared as bytes, because it refuses text with non-English letters.
+    expected = f"Bearer {CRON_SECRET}".encode()
+    if not CRON_SECRET or not secrets.compare_digest((authorization or "").encode(), expected):
+        raise HTTPException(status_code=401, detail="Only the scheduler can start this.")
 
 
 def get_device_id(x_device_id: str | None = Header(None)) -> str:

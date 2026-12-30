@@ -22,5 +22,13 @@
   "rewrites": [
     { "source": "/api/(.*)", "destination": { "service": "api" } },
     { "source": "/(.*)", "destination": { "service": "pages" } }
-  ]
+  ],
+  "schedules": {
+    "daily-menus": {
+      "schedule": "0 5 * * *",
+      "timezone": "America/New_York",
+      "path": "/api/cron/daily",
+      "requestMethod": "GET"
+    }
+  }
 }

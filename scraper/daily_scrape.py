@@ -8,7 +8,7 @@ import logging
 import sys
 from dataclasses import dataclass, field
 from datetime import date
-from typing import Dict, List, Optional
+from typing import Callable, Dict, List, Optional
 
 from db.connection import Connection, DatabaseUnavailableError
 from db.database import DEFAULT_DATABASE, connect, get_menu, has_nutrition, save_menu, save_nutrition
@@ -47,10 +47,12 @@ class ScrapeResult:
     labels_cached: int = 0  # already in the database, so not re-downloaded
     labels_no_data: List[str] = field(default_factory=list)  # UMD publishes no nutrition
     labels_failed: List[str] = field(default_factory=list)  # recipe IDs
+    labels_postponed: int = 0  # ran out of time (only when scrape_hall gets out_of_time)
 
 
 def scrape_hall(
-    conn: Connection, fetcher: Fetcher, hall: str, location_num: int, day: date
+    conn: Connection, fetcher: Fetcher, hall: str, location_num: int, day: date,
+    out_of_time: Callable[[], bool] = lambda: False,
 ) -> ScrapeResult:
     """Scrape one hall's menu for one day and store it, plus any missing nutrition.
 
@@ -60,6 +62,8 @@ def scrape_hall(
         hall: Hall name stored with the menu, e.g. "South Campus".
         location_num: UMD's ID for the hall, e.g. 16.
         day: Which day's menu to get.
+        out_of_time: Asked before each label download. Once it says True, the remaining labels
+            are left for the next run. Vercel stops anything after 5 minutes, so it needs this.
 
     Returns:
         A ScrapeResult with counts of what was saved, fetched and skipped.
@@ -82,12 +86,13 @@ def scrape_hall(
     # Count what was actually saved, not what was parsed: UMD sometimes lists one
     # dish at several stations in the same meal, and save_menu keeps just one.
     result = ScrapeResult(hall=hall, menu_entries=len(get_menu(conn, day, hall)))
-    _fetch_missing_labels(conn, fetcher, items, result)
+    _fetch_missing_labels(conn, fetcher, items, result, out_of_time)
     return result
 
 
 def _fetch_missing_labels(
-    conn: Connection, fetcher: Fetcher, items: List[MenuItem], result: ScrapeResult
+    conn: Connection, fetcher: Fetcher, items: List[MenuItem], result: ScrapeResult,
+    out_of_time: Callable[[], bool],
 ) -> None:
     """Download and save nutrition for dishes not yet in the database.
 
@@ -102,6 +107,9 @@ def _fetch_missing_labels(
     for recipe_id in recipe_ids:
         if has_nutrition(conn, recipe_id):
             result.labels_cached += 1
+            continue
+        if out_of_time():
+            result.labels_postponed += 1
             continue
         try:
             label = parse_label_page(fetcher.fetch_label_html(recipe_id))
@@ -130,6 +138,8 @@ def format_result(result: ScrapeResult) -> str:
         f" | labels: {result.labels_fetched} fetched, {result.labels_cached} cached,"
         f" {len(result.labels_no_data)} no data, {len(result.labels_failed)} failed"
     )
+    if result.labels_postponed:
+        summary += f", {result.labels_postponed} left for the next run"
     if result.labels_failed:
         summary += f"\n  failed recipe IDs: {', '.join(result.labels_failed)}"
     return summary

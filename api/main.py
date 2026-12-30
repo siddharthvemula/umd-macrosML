@@ -14,13 +14,15 @@ from datetime import date, timedelta
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, UploadFile
 
 from api.deps import (
-    get_db, get_device_id, get_fetcher, get_photo_saver, get_scorer, get_site_photo_limit, get_today, start_warm_up,
+    get_db, get_device_id, get_fetcher, get_photo_saver, get_scorer, get_site_photo_limit, get_today, require_cron_secret,
+    start_warm_up,
 )
 from api.schemas import (
     DailySummaryOut, GuessOut, HallOut, MealBatchIn, MealLogIn, MealLogOut, MenuItemOut, MenuOut,
     NutritionOut, RecognizeOut, StreakOut,
 )
-from api.remote_scorer import PhotoModelError
+from api.daily_job import run_daily_job
+from api.remote_scorer import PhotoModelError, RemotePlateScorer
 from db.connection import Connection
 from db.database import (
     DailyTotals, DishToLog, MealLog, UnknownDishError, claim_photo_scan, count_photos, delete_meal_log, get_daily_totals,
@@ -283,6 +285,26 @@ def recognize_photo(
             for guess in guesses
         ],
     )
+
+
+@app.get("/cron/daily", dependencies=[Depends(require_cron_secret)])
+def daily_job(
+    conn: Connection = Depends(get_db),
+    fetcher: Fetcher = Depends(get_fetcher),
+    scorer: ImageTextScorer = Depends(get_scorer),
+    today: date = Depends(get_today),
+) -> dict[str, list[str]]:
+    """Scrape today's menus. Vercel's scheduler calls this every morning (see vercel.json).
+
+    Returns:
+        One line per hall, plus one about the dish names if the photo model is separate.
+        401 without the CRON_SECRET.
+
+    Example:
+        GET /cron/daily  # -> {"report": ["South Campus: 533 menu entries, ...", ...]}
+    """
+    remote = scorer if isinstance(scorer, RemotePlateScorer) else None
+    return {"report": run_daily_job(conn, fetcher, today, remote)}
 
 
 def round_macro(value: float) -> float:
