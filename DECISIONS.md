@@ -328,3 +328,12 @@ One or two lines per real choice: what we picked, what we didn't, and why.
 - **Checked in Chromium** at 390px (dark and light), 320px and 1280px with made-up macros and a fake photo scorer: no overflow, nothing tappable under 44px tall.
 - **Second pass: calmer.** The first version (striped red calorie card, red and gold glow, gold + button) was too flashy. Now every card is a neutral surface, red marks only the open day, progress and main actions, gold is kept for the open day's ring, carbs, the streak and confetti, and the menu's Log buttons are a soft tint so a long list isn't a column of solid red.
 - **The calorie ring holds a fork and knife, not a lightning bolt,** so the ring reads as a plate. Not a flame: that already means the streak in the header.
+
+## Hosting for $0: everything on Vercel (2026-12-30)
+- **Vercel for the whole app, not Fly.io (~$14/month).** Sid's rule is to spend nothing. The price of free: 2 GB of memory, 4 hours of computing a month, and no files kept between visits, so the database, photos and photo model each need a change (steps 1 to 3).
+- **Step 1: SQLite on the laptop and in Docker, Postgres (Neon, free) on Vercel.** Setting `DATABASE_URL` picks Postgres; without it nothing changes. This replaces "switch to Postgres at deploy" for everyone: running Postgres locally would be one more thing to install and start, and the evaluation tools read SQLite files.
+- **One set of queries for both, through a small layer (`db/connection.py`).** Not chosen: SQLAlchemy (a big library that hides the SQL) or a second copy of every query. The layer changes `?` to `%s` and makes `with conn:` mean "all or nothing" on both. New package: `psycopg`, the standard Postgres driver.
+- **Every database test runs twice, once per database** (Postgres needs `TEST_DATABASE_URL`, otherwise that half is skipped). It paid off right away: a dish with no nutrition label came back with no recipe ID on Postgres only, because two columns shared a name.
+- **`DOUBLE PRECISION`, not `REAL`.** In Postgres `REAL` keeps about 7 digits, so 109.8 calories would come back slightly off.
+- **On Postgres, tables are checked once per server start, not on every request,** because each check is a trip over the network. A lock stops two servers starting together from creating the same table at once.
+- **If the database is unreachable the API answers 503 with a plain message,** and the error never includes the address, because the address contains the password.

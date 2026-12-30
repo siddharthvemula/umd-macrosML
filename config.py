@@ -4,6 +4,8 @@
 # running things locally works exactly as before with nothing to configure.
 #
 #   MACROS_DB_PATH       the SQLite database file      (default: data/macros.db)
+#   DATABASE_URL         a Postgres address; when set, the app uses it instead of SQLite.
+#                        It contains a password, so it's only set in Vercel's settings, never in a file.
 #   MACROS_PHOTO_DIR     saved plate photos            (default: ml/training_photos/)
 #   MACROS_PHOTO_DEVICE  "cpu" = use the small photo model even with a GPU (see ml/plate_scorer.py)
 #   MACROS_FRONTEND_DIR  the built React app to serve  (default: frontend/dist/)
@@ -37,6 +39,8 @@ def path_from_env(variable: str, default: Path) -> Path:
 
 DB_PATH = path_from_env("MACROS_DB_PATH", PROJECT_ROOT / "data" / "macros.db")
 PHOTO_DIR = path_from_env("MACROS_PHOTO_DIR", PROJECT_ROOT / "ml" / "training_photos")
+# Neon sets this on Vercel. None means "use the SQLite file".
+DATABASE_URL = os.environ.get("DATABASE_URL", "").strip() or None
 FRONTEND_DIR = path_from_env("MACROS_FRONTEND_DIR", PROJECT_ROOT / "frontend" / "dist")
 
 DOCKER_DATA_DIR = PROJECT_ROOT / "docker-data"

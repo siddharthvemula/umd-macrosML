@@ -3,7 +3,8 @@
 ## Current status (2026-12-29)
 
 - Done: scraper, API, React frontend, zero-shot CLIP photo guesses (ML v1), deploy prep (device IDs, privacy notice, photo metadata stripping, Docker image) and UI polish.
-- 404 tests pass (272 pytest + 132 Vitest).
+- 531 tests pass (399 pytest + 132 Vitest).
+- Added 2026-12-30: the app also runs on Postgres (set `DATABASE_URL`), step 1 of hosting it on Vercel for $0. See "Hosting for $0" in `DECISIONS.md`.
 - Added 2026-12-29: UMD redesign (week strip for previous days, streak, dark/light, tabs and a + button). README screenshots still show the old look; retake them with real data.
 - Added 2026-12-29: tick several dishes on a photo and log them with one button (`POST /meals/batch`). README screenshots still show the old photo screen; retake them.
 - Added 2026-10-23: condiment filter for CLIP, portion stepper with CLIP portion suggestions, `scripts/demo.sh`. Menus scraped through 2026-10-30.

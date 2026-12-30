@@ -1,5 +1,5 @@
 # Tests for scraper/daily_scrape.py. A fake session serves our saved fixture pages
-# by URL and the database is in-memory, so the whole pipeline runs offline and fast.
+# by URL and the database is a throwaway one, so the whole pipeline runs offline and fast.
 
 from datetime import date
 from pathlib import Path
@@ -8,7 +8,7 @@ from typing import Dict, List, Optional
 import pytest
 import requests
 
-from db.database import connect, get_menu, has_nutrition, save_menu
+from db.database import get_menu, has_nutrition, save_menu
 from scraper.daily_scrape import ScrapeError, format_result, scrape_hall
 from scraper.fetcher import Fetcher, build_label_url, build_menu_url
 from scraper.menu_parser import MenuItem
@@ -71,14 +71,6 @@ def full_menu_session(**extra_pages: FakeResponse) -> RoutingSession:
     }
     pages.update(extra_pages)
     return RoutingSession(pages, default_label=read_fixture("label_banana.html"))
-
-
-@pytest.fixture
-def conn():
-    """A brand-new empty database for each test."""
-    connection = connect(":memory:")
-    yield connection
-    connection.close()
 
 
 def test_full_scrape_saves_menu_and_nutrition(conn):

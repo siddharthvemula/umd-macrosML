@@ -1,5 +1,5 @@
-# Tests for db/database.py. Each test uses a fresh in-memory database,
-# so they're fast, isolated from each other, and leave no files behind.
+# Tests for db/database.py. The `conn` fixture (conftest.py) gives each test a fresh, empty
+# database and runs it on both SQLite and Postgres, so the same queries are checked on each.
 
 import sqlite3
 from dataclasses import replace
@@ -17,14 +17,6 @@ from scraper.menu_parser import MenuItem
 
 DAY = date(2026, 10, 12)
 HALL = "South Campus"
-
-
-@pytest.fixture
-def conn():
-    """A brand-new empty database for each test."""
-    connection = connect(":memory:")
-    yield connection
-    connection.close()
 
 
 def make_label(name: str = "Banana", sugar_g=15.1) -> NutritionLabel:
@@ -74,9 +66,9 @@ def test_has_nutrition_only_after_saving(conn):
 def test_saving_nutrition_again_updates_instead_of_duplicating(conn):
     save_nutrition(conn, BANANA.recipe_id, make_label(name="Banana"))
     save_nutrition(conn, BANANA.recipe_id, make_label(name="Ripe Banana"))
-    count = conn.execute("SELECT COUNT(*) FROM items").fetchone()[0]
+    count = conn.execute("SELECT COUNT(*) AS total FROM items").fetchone()["total"]
     assert count == 1
-    assert conn.execute("SELECT name FROM items").fetchone()[0] == "Ripe Banana"
+    assert conn.execute("SELECT name FROM items").fetchone()["name"] == "Ripe Banana"
 
 
 def test_menu_keeps_page_order(conn):

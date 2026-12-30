@@ -5,13 +5,13 @@
 
 import argparse
 import logging
-import sqlite3
 import sys
 from dataclasses import dataclass, field
 from datetime import date
 from typing import Dict, List, Optional
 
-from db.database import DEFAULT_DB_PATH, connect, get_menu, has_nutrition, save_menu, save_nutrition
+from db.connection import Connection, DatabaseUnavailableError
+from db.database import DEFAULT_DATABASE, connect, get_menu, has_nutrition, save_menu, save_nutrition
 from scraper.fetcher import Fetcher, FetchError
 from scraper.label_parser import LabelPageFormatError, NutritionNotAvailableError, parse_label_page
 from scraper.menu_parser import MenuItem, MenuPageFormatError, parse_menu_page
@@ -50,7 +50,7 @@ class ScrapeResult:
 
 
 def scrape_hall(
-    conn: sqlite3.Connection, fetcher: Fetcher, hall: str, location_num: int, day: date
+    conn: Connection, fetcher: Fetcher, hall: str, location_num: int, day: date
 ) -> ScrapeResult:
     """Scrape one hall's menu for one day and store it, plus any missing nutrition.
 
@@ -87,7 +87,7 @@ def scrape_hall(
 
 
 def _fetch_missing_labels(
-    conn: sqlite3.Connection, fetcher: Fetcher, items: List[MenuItem], result: ScrapeResult
+    conn: Connection, fetcher: Fetcher, items: List[MenuItem], result: ScrapeResult
 ) -> None:
     """Download and save nutrition for dishes not yet in the database.
 
@@ -142,7 +142,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         argv: Command-line arguments (tests pass a list; normally read from sys.argv).
 
     Returns:
-        Exit code: 0 if every hall's menu saved, 1 if any hall's menu failed.
+        Exit code: 0 if every hall's menu saved, 1 if any hall's menu failed or the
+        database can't be reached.
 
     Example:
         python -m scraper.daily_scrape --date 2026-10-13
@@ -150,11 +151,15 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Scrape UMD Dining menus and nutrition.")
     parser.add_argument("--date", type=date.fromisoformat, default=date.today(),
                         help="day to scrape, as YYYY-MM-DD (default: today)")
-    parser.add_argument("--db", default=str(DEFAULT_DB_PATH), help="database file path")
+    parser.add_argument("--db", default=DEFAULT_DATABASE, help="SQLite file path or Postgres address")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
 
-    conn = connect(args.db)
+    try:
+        conn = connect(args.db)
+    except DatabaseUnavailableError as error:
+        print(f"ERROR {error}", file=sys.stderr)
+        return 1
     fetcher = Fetcher()
     exit_code = 0
     try:

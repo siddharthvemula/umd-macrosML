@@ -3,9 +3,15 @@
 # photo folder, a fixed "today", a downloader that always fails (so no test reaches UMD's site)
 # and one device's X-Device-Id header, swapped in through FastAPI's dependency_overrides,
 # so API tests never touch the real database, real training photos, the real clock or the network.
+# Tests that use `db_path` or `conn` run twice, on SQLite and on Postgres (the two databases the
+# app supports). The Postgres half is skipped unless you point TEST_DATABASE_URL at a Postgres you
+# don't mind testing on, e.g. TEST_DATABASE_URL=postgresql://postgres@localhost/macros_test
 
+import os
+import uuid
 from datetime import date
 
+import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
@@ -33,12 +39,40 @@ class OfflineFetcher:
         raise FetchError("offline in tests")
 
 
+TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL", "")
+
+
+@pytest.fixture(params=["sqlite", "postgres"])
+def db_path(request, tmp_path):
+    """Where a fresh, empty database for this test is: a temp file, then a Postgres address."""
+    if request.param == "sqlite":
+        path = str(tmp_path / "test.db")
+        connect(path).close()  # creates the tables
+        yield path
+        return
+
+    if not TEST_DATABASE_URL:
+        pytest.skip("TEST_DATABASE_URL isn't set")
+    # A Postgres "schema" is like a folder of tables. Each test gets its own and deletes it after,
+    # so tests can't see each other's rows or touch anything else in that database.
+    schema = f"test_{uuid.uuid4().hex}"
+    with psycopg.connect(TEST_DATABASE_URL, autocommit=True) as admin:
+        admin.execute(f"CREATE SCHEMA {schema}")
+        separator = "&" if "?" in TEST_DATABASE_URL else "?"
+        url = f"{TEST_DATABASE_URL}{separator}options=-csearch_path%3D{schema}"
+        try:
+            connect(url).close()
+            yield url
+        finally:
+            admin.execute(f"DROP SCHEMA {schema} CASCADE")
+
+
 @pytest.fixture
-def db_path(tmp_path):
-    """Path to a fresh, empty database file for this test (pytest deletes tmp_path after)."""
-    path = str(tmp_path / "test.db")
-    connect(path).close()  # creates the tables
-    return path
+def conn(db_path):
+    """An open connection to this test's empty database."""
+    connection = connect(db_path)
+    yield connection
+    connection.close()
 
 
 @pytest.fixture
@@ -52,7 +86,7 @@ def client(db_path, photo_dir):
     """A TestClient using the test database, the temp photo folder, and a date of TODAY."""
 
     def get_test_db():
-        # A file, not ":memory:": each in-memory connection is its own separate,
+        # db_path is a file, not ":memory:": each in-memory connection is its own separate,
         # empty database, so data seeded by the test wouldn't be visible here.
         conn = connect(db_path, check_same_thread=False)
         try:

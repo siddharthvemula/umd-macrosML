@@ -5,7 +5,6 @@
 # database, a fixed date, a fake scorer, a fake downloader, or a temp folder (app.dependency_overrides).
 
 import logging
-import sqlite3
 import uuid
 from datetime import date, datetime
 from functools import lru_cache
@@ -16,7 +15,8 @@ from zoneinfo import ZoneInfo
 
 from fastapi import Header, HTTPException
 
-from db.database import DEFAULT_DB_PATH, connect, get_menu
+from db.connection import Connection, DatabaseUnavailableError
+from db.database import DEFAULT_DATABASE, connect, get_menu
 from ml.candidates import is_candidate
 from ml.photo_store import DEFAULT_PHOTO_DIR
 from ml.plate_scorer import load_app_scorer
@@ -30,19 +30,23 @@ logger = logging.getLogger(__name__)
 CAMPUS_TIMEZONE = ZoneInfo("America/New_York")
 
 
-def get_db() -> Iterator[sqlite3.Connection]:
+def get_db() -> Iterator[Connection]:
     """Open a database connection for one request and close it when the request ends.
 
     Yields:
         An open connection (FastAPI runs the code after `yield` once the response is sent).
 
     Example:
-        def read_menu(conn: sqlite3.Connection = Depends(get_db)): ...
+        def read_menu(conn: Connection = Depends(get_db)): ...
     """
     # FastAPI may run this dependency and the endpoint on different worker threads, so
     # sqlite3's same-thread check would wrongly fail. It's safe to turn off because
     # each request gets its own connection that no other request ever touches.
-    conn = connect(str(DEFAULT_DB_PATH), check_same_thread=False)
+    try:
+        conn = connect(DEFAULT_DATABASE, check_same_thread=False)
+    except DatabaseUnavailableError as error:
+        logger.error("%s", error)
+        raise HTTPException(status_code=503, detail="The database isn't answering. Try again in a minute.") from error
     try:
         yield conn
     finally:
@@ -83,11 +87,11 @@ def warm_up_scorer() -> None:
     """
     try:
         scorer = get_scorer()
-        conn = connect(str(DEFAULT_DB_PATH))
+        conn = connect(DEFAULT_DATABASE)
         try:
             # Newest menus first: those are the ones students are about to photograph.
             menus = conn.execute("SELECT DISTINCT date, hall FROM menu_entries ORDER BY date DESC").fetchall()
-            rows = [row for day, hall in menus for row in get_menu(conn, date.fromisoformat(day), hall)]
+            rows = [row for menu in menus for row in get_menu(conn, date.fromisoformat(menu["date"]), menu["hall"])]
         finally:
             conn.close()
         names = dict.fromkeys(row.name for row in rows if is_candidate(row))

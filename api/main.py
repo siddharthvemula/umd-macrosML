@@ -7,7 +7,6 @@
 # then open http://127.0.0.1:8000/docs to try the endpoints in the browser.
 
 import logging
-import sqlite3
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import date, timedelta
@@ -20,6 +19,7 @@ from api.schemas import (
     DailySummaryOut, GuessOut, HallOut, MealBatchIn, MealLogIn, MealLogOut, MenuItemOut, MenuOut,
     NutritionOut, RecognizeOut, StreakOut,
 )
+from db.connection import Connection
 from db.database import (
     DailyTotals, DishToLog, MealLog, UnknownDishError, count_photos, delete_meal_log, get_daily_totals,
     get_logged_days, get_meal_logs, get_menu, get_nutrition, get_totals_by_day, log_meal, log_meals,
@@ -58,7 +58,7 @@ HALL_NAMES_BY_ID: dict[str, str] = {hall_id(name): name for name in HALLS}
 
 
 @app.get("/health")
-def health_check(conn: sqlite3.Connection = Depends(get_db)) -> dict[str, str]:
+def health_check(conn: Connection = Depends(get_db)) -> dict[str, str]:
     """Tell a hosting service the server is up and can reach its database.
 
     Hosts call this every few seconds and restart the server if it stops answering.
@@ -99,7 +99,7 @@ def get_hall_name(hall: str) -> str:
     return hall_name
 
 
-def ensure_menu_stored(conn: sqlite3.Connection, fetcher: Fetcher, hall_name: str, day: date) -> None:
+def ensure_menu_stored(conn: Connection, fetcher: Fetcher, hall_name: str, day: date) -> None:
     """Scrape one hall's menu for a day if we have nothing stored for it.
 
     Lets a student photograph a plate from a day the daily scrape never ran. A failed
@@ -124,7 +124,7 @@ def read_menu(
     hall: str,
     # alias: the URL says ?date=..., but naming the variable `date` would hide the date type.
     menu_date: date | None = Query(None, alias="date"),
-    conn: sqlite3.Connection = Depends(get_db),
+    conn: Connection = Depends(get_db),
     today: date = Depends(get_today),
 ) -> MenuOut:
     """Get one hall's menu for a day, with each dish's nutrition.
@@ -146,7 +146,7 @@ def read_menu(
 
 
 @app.get("/items/{recipe_id}")
-def read_item_nutrition(recipe_id: str, conn: sqlite3.Connection = Depends(get_db)) -> NutritionOut:
+def read_item_nutrition(recipe_id: str, conn: Connection = Depends(get_db)) -> NutritionOut:
     """Get one dish's nutrition per serving by its UMD recipe ID.
 
     Returns:
@@ -170,7 +170,7 @@ def recognize_photo(
     meal: str | None = Form(None),
     # Which day's menu the plate came from (YYYY-MM-DD). Named plate_date so it doesn't hide the date type.
     plate_date: date | None = Form(None, alias="date"),
-    conn: sqlite3.Connection = Depends(get_db),
+    conn: Connection = Depends(get_db),
     today: date = Depends(get_today),
     scorer: ImageTextScorer = Depends(get_scorer),
     fetcher: Fetcher = Depends(get_fetcher),
@@ -290,7 +290,7 @@ def to_meal_log_out(log: MealLog) -> MealLogOut:
 @app.post("/meals", status_code=201)
 def create_meal_log(
     meal: MealLogIn,
-    conn: sqlite3.Connection = Depends(get_db),
+    conn: Connection = Depends(get_db),
     today: date = Depends(get_today),
     device_id: str = Depends(get_device_id),
 ) -> MealLogOut:
@@ -327,7 +327,7 @@ def create_meal_log(
 @app.post("/meals/batch", status_code=201)
 def create_meal_logs(
     batch: MealBatchIn,
-    conn: sqlite3.Connection = Depends(get_db),
+    conn: Connection = Depends(get_db),
     today: date = Depends(get_today),
     device_id: str = Depends(get_device_id),
 ) -> list[MealLogOut]:
@@ -362,7 +362,7 @@ def create_meal_logs(
 @app.get("/meals")
 def list_meal_logs(
     log_date: date | None = Query(None, alias="date"),
-    conn: sqlite3.Connection = Depends(get_db),
+    conn: Connection = Depends(get_db),
     today: date = Depends(get_today),
     device_id: str = Depends(get_device_id),
 ) -> list[MealLogOut]:
@@ -377,7 +377,7 @@ def list_meal_logs(
 @app.delete("/meals/{log_id}", status_code=204)
 def remove_meal_log(
     log_id: int,
-    conn: sqlite3.Connection = Depends(get_db),
+    conn: Connection = Depends(get_db),
     device_id: str = Depends(get_device_id),
 ) -> None:
     """Delete one logged dish. 204 (empty response) on success, 404 if this device has
@@ -393,7 +393,7 @@ def remove_meal_log(
 @app.get("/summary")
 def read_daily_summary(
     log_date: date | None = Query(None, alias="date"),
-    conn: sqlite3.Connection = Depends(get_db),
+    conn: Connection = Depends(get_db),
     today: date = Depends(get_today),
     device_id: str = Depends(get_device_id),
 ) -> DailySummaryOut:
@@ -415,7 +415,7 @@ MAX_SUMMARY_DAYS = 31
 def read_summary_range(
     start: date,
     end: date,
-    conn: sqlite3.Connection = Depends(get_db),
+    conn: Connection = Depends(get_db),
     device_id: str = Depends(get_device_id),
 ) -> list[DailySummaryOut]:
     """Get this device's totals for every day from `start` to `end`, for the week strip.
@@ -440,7 +440,7 @@ def read_summary_range(
 
 @app.get("/streak")
 def read_streak(
-    conn: sqlite3.Connection = Depends(get_db),
+    conn: Connection = Depends(get_db),
     today: date = Depends(get_today),
     device_id: str = Depends(get_device_id),
 ) -> StreakOut:

@@ -1,5 +1,6 @@
-# The app's SQLite database: where scraped menus and nutrition are stored, plus the
-# meals a student logs. The scraper writes menus into it (save_menu, save_nutrition)
+# The app's database: where scraped menus and nutrition are stored, plus the meals a student
+# logs. It's SQLite on a laptop and Postgres on Vercel (db/connection.py makes both work with
+# the same queries). The scraper writes menus into it (save_menu, save_nutrition)
 # and the backend reads them (get_menu, get_nutrition) and manages meal logs
 # (log_meal, log_meals, get_meal_logs, delete_meal_log, get_daily_totals). It also acts as our cache: has_nutrition lets the scraper skip
 # dishes whose label we already have, so we don't re-download them from UMD.
@@ -10,46 +11,49 @@
 # them filters by it, so one student never sees or changes another's data.
 
 import json
-import sqlite3
 from dataclasses import dataclass
 from datetime import date
-from pathlib import Path
-from typing import Dict, List, Optional, Set
+from typing import Any, Dict, List, Mapping, Optional, Set
 
-from config import DB_PATH
+from config import DATABASE_URL, DB_PATH
+from db.connection import Connection, PostgresConnection, is_postgres_url, open_connection
 from scraper.label_parser import NutritionLabel
 from scraper.menu_parser import MenuItem
 
 # data/macros.db locally; MACROS_DB_PATH overrides it on the server (see config.py).
 DEFAULT_DB_PATH = DB_PATH
+# What the app and scraper open: Postgres if DATABASE_URL is set (Vercel), else that file.
+DEFAULT_DATABASE = DATABASE_URL or str(DB_PATH)
 
-# Two tables:
+# The two menu tables:
 #   items        - one row per dish (keyed by UMD's recipe ID) with its nutrition.
 #                  A banana served every day is stored once here.
 #   menu_entries - one row per "dish X served at hall H, meal M, on date D".
 # menu_entries keeps the dish name itself and has no foreign key to items, so a
 # menu can be saved even if one dish's label failed to download. get_menu then
 # shows that dish with nutrition=None instead of losing it.
+# {id} and {now} are the two spots where SQLite and Postgres need different words (see SQLITE_WORDS).
+# DOUBLE PRECISION, not REAL: Postgres's REAL keeps only ~7 digits, so 109.8 would come back changed.
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS items (
     recipe_id    TEXT PRIMARY KEY,
     name         TEXT NOT NULL,
     serving_size TEXT NOT NULL,
-    calories     REAL NOT NULL,
-    protein_g    REAL NOT NULL,
-    carbs_g      REAL NOT NULL,
-    fat_g        REAL NOT NULL,
-    sat_fat_g    REAL,
-    sugar_g      REAL,
-    fiber_g      REAL,
-    sodium_mg    REAL,
+    calories     DOUBLE PRECISION NOT NULL,
+    protein_g    DOUBLE PRECISION NOT NULL,
+    carbs_g      DOUBLE PRECISION NOT NULL,
+    fat_g        DOUBLE PRECISION NOT NULL,
+    sat_fat_g    DOUBLE PRECISION,
+    sugar_g      DOUBLE PRECISION,
+    fiber_g      DOUBLE PRECISION,
+    sodium_mg    DOUBLE PRECISION,
     ingredients  TEXT NOT NULL,
     allergens    TEXT NOT NULL,  -- JSON list, e.g. '["Gluten", "Milk"]'
-    updated_at   TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    updated_at   TEXT NOT NULL DEFAULT {now}
 );
 
 CREATE TABLE IF NOT EXISTS menu_entries (
-    id        INTEGER PRIMARY KEY,
+    id        {id},
     date      TEXT NOT NULL,  -- ISO format, e.g. '2026-10-12'
     hall      TEXT NOT NULL,
     meal      TEXT NOT NULL,
@@ -62,35 +66,38 @@ CREATE TABLE IF NOT EXISTS menu_entries (
 -- One row per dish a student logged. The macros are copied from items at log time
 -- (per serving), so re-scraping a dish later never changes a past log.
 CREATE TABLE IF NOT EXISTS meal_logs (
-    id        INTEGER PRIMARY KEY,
+    id        {id},
     date      TEXT NOT NULL,  -- campus date the meal counts toward, ISO format
     recipe_id TEXT NOT NULL,
     name      TEXT NOT NULL,
-    servings  REAL NOT NULL,  -- e.g. 1.5 for one and a half servings
-    calories  REAL NOT NULL,
-    protein_g REAL NOT NULL,
-    carbs_g   REAL NOT NULL,
-    fat_g     REAL NOT NULL,
-    logged_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,  -- UTC
+    servings  DOUBLE PRECISION NOT NULL,  -- e.g. 1.5 for one and a half servings
+    calories  DOUBLE PRECISION NOT NULL,
+    protein_g DOUBLE PRECISION NOT NULL,
+    carbs_g   DOUBLE PRECISION NOT NULL,
+    fat_g     DOUBLE PRECISION NOT NULL,
+    logged_at TEXT NOT NULL DEFAULT {now},  -- UTC
     photo_id  INTEGER,  -- photos.id if logged from a plate photo, else NULL
     device_id TEXT,     -- which phone/browser logged it (random ID, see api/deps.py)
-    suggested_servings REAL  -- CLIP's portion guess when logged from a photo, else NULL
+    suggested_servings DOUBLE PRECISION  -- CLIP's portion guess when logged from a photo, else NULL
 );
 
 -- One row per plate photo the recognizer saw. The image itself is a file on disk
 -- (databases are bad at big blobs); this row says where it is and what menu it was
 -- matched against. Its labels are the meal_logs rows that point to it.
 CREATE TABLE IF NOT EXISTS photos (
-    id          INTEGER PRIMARY KEY,
+    id          {id},
     date        TEXT NOT NULL,  -- campus date, ISO format
     hall        TEXT NOT NULL,  -- display name, like menu_entries.hall
     meal        TEXT,           -- e.g. 'Lunch'; NULL if the whole day's menu was used
     filename    TEXT NOT NULL UNIQUE,  -- e.g. '3f2a...c1.jpg', inside the photo folder
-    uploaded_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,  -- UTC
+    uploaded_at TEXT NOT NULL DEFAULT {now},  -- UTC
     device_id   TEXT,  -- which phone/browser uploaded it
     uploaded_on TEXT   -- campus date the upload happened (date is the menu's day, which can be in the past)
 );
 """
+
+# One database row, read by column name: row["calories"].
+Row = Mapping[str, Any]
 
 NUTRITION_COLUMNS = [
     "name", "serving_size", "calories", "protein_g", "carbs_g", "fat_g",
@@ -175,35 +182,66 @@ class DailyTotals:
     meal_count: int
 
 
-def connect(path: str = str(DEFAULT_DB_PATH), check_same_thread: bool = True) -> sqlite3.Connection:
+def connect(database: str = DEFAULT_DATABASE, check_same_thread: bool = True) -> Connection:
     """Open the database (creating the file and tables if needed).
 
     Args:
-        path: File path for the database, or ":memory:" for a throwaway one (tests).
+        database: A SQLite file path, a Postgres address, or ":memory:" for a throwaway one (tests).
         check_same_thread: sqlite3's guard that a connection is only used by the thread
             that opened it. The API turns it off (see api/deps.py).
 
     Returns:
         An open connection whose rows can be read by column name.
 
+    Raises:
+        DatabaseUnavailableError: if a Postgres server can't be reached.
+
     Example:
         conn = connect(":memory:")
     """
-    if path != ":memory:":
-        Path(path).parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(path, check_same_thread=check_same_thread)
-    conn.row_factory = sqlite3.Row  # lets us write row["calories"] instead of row[2]
-    create_tables(conn)
+    conn = open_connection(database, check_same_thread)
+    # The API connects on every request. Checking the tables is instant for a local file, but on
+    # Postgres it's several trips over the network, so there we only do it once per server start.
+    if not is_postgres_url(database):
+        create_tables(conn)
+    elif database not in _databases_with_tables:
+        create_tables(conn)
+        _databases_with_tables.add(database)
     return conn
 
 
-def create_tables(conn: sqlite3.Connection) -> None:
+# Postgres addresses whose tables this running server has already checked.
+_databases_with_tables: Set[str] = set()
+
+# The words that differ between the two databases, filled into SCHEMA's {id} and {now}.
+SQLITE_WORDS = {"id": "INTEGER PRIMARY KEY", "now": "CURRENT_TIMESTAMP"}
+POSTGRES_WORDS = {
+    # "BY DEFAULT" still lets us choose ids ourselves, which moving old meals over needs.
+    "id": "BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY",
+    # The same text SQLite writes, e.g. '2026-10-12 16:30:00' in UTC.
+    "now": "to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')",
+}
+
+# Any fixed number works, as long as nothing else in this database uses the same one.
+CREATE_TABLES_LOCK = 20261012
+
+
+def create_tables(conn: Connection) -> None:
     """Create the tables if they don't exist yet. Safe to call more than once.
 
     Example:
         create_tables(conn)  # second call does nothing
     """
-    conn.executescript(SCHEMA)
+    if isinstance(conn, PostgresConnection):
+        with conn:
+            # Vercel can start two servers at the same moment, and two "create this table"
+            # commands at once can clash. The lock makes the second one wait its turn.
+            conn.execute("SELECT pg_advisory_xact_lock(?)", (CREATE_TABLES_LOCK,))
+            conn.execute(SCHEMA.format(**POSTGRES_WORDS))
+            for table, column, sql_type in ADDED_COLUMNS:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {column} {sql_type}")
+        return
+    conn.executescript(SCHEMA.format(**SQLITE_WORDS))
     _add_missing_columns(conn)
 
 
@@ -219,8 +257,8 @@ ADDED_COLUMNS = [
 ]
 
 
-def _add_missing_columns(conn: sqlite3.Connection) -> None:
-    """Add any column from ADDED_COLUMNS that an older database file is missing.
+def _add_missing_columns(conn: Connection) -> None:
+    """Add any column from ADDED_COLUMNS that an older SQLite file is missing.
 
     Example:
         A database made before photo_id existed gets `meal_logs.photo_id` (NULL for old rows).
@@ -233,7 +271,7 @@ def _add_missing_columns(conn: sqlite3.Connection) -> None:
                 conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {sql_type}")
 
 
-def save_nutrition(conn: sqlite3.Connection, recipe_id: str, label: NutritionLabel) -> None:
+def save_nutrition(conn: Connection, recipe_id: str, label: NutritionLabel) -> None:
     """Insert a dish's nutrition, or overwrite it if the dish is already stored.
 
     Args:
@@ -251,18 +289,18 @@ def save_nutrition(conn: sqlite3.Connection, recipe_id: str, label: NutritionLab
     placeholders = ", ".join("?" for _ in NUTRITION_COLUMNS)
     updates = ", ".join(f"{column} = excluded.{column}" for column in NUTRITION_COLUMNS)
     # "Upsert": if this recipe_id exists, update it in place (UMD may fix a label).
-    # The ? placeholders let sqlite3 escape values, which prevents SQL injection.
+    # The ? placeholders keep values separate from the SQL, which prevents SQL injection.
     with conn:
         conn.execute(
             f"""
             INSERT INTO items (recipe_id, {columns}) VALUES (?, {placeholders})
-            ON CONFLICT (recipe_id) DO UPDATE SET {updates}, updated_at = CURRENT_TIMESTAMP
+            ON CONFLICT (recipe_id) DO UPDATE SET {updates}, updated_at = excluded.updated_at
             """,
             [recipe_id, *values],
         )
 
 
-def has_nutrition(conn: sqlite3.Connection, recipe_id: str) -> bool:
+def has_nutrition(conn: Connection, recipe_id: str) -> bool:
     """Check whether we already stored this dish's nutrition (so we can skip fetching it).
 
     Example:
@@ -272,7 +310,7 @@ def has_nutrition(conn: sqlite3.Connection, recipe_id: str) -> bool:
     return row is not None
 
 
-def save_menu(conn: sqlite3.Connection, menu_date: date, hall: str, items: List[MenuItem]) -> None:
+def save_menu(conn: Connection, menu_date: date, hall: str, items: List[MenuItem]) -> None:
     """Store a hall's menu for one day, replacing whatever was saved for that day before.
 
     Args:
@@ -291,11 +329,12 @@ def save_menu(conn: sqlite3.Connection, menu_date: date, hall: str, items: List[
             "DELETE FROM menu_entries WHERE date = ? AND hall = ?",
             (menu_date.isoformat(), hall),
         )
-        # OR IGNORE: if a dish is listed twice in the same meal, keep the first one.
+        # ON CONFLICT DO NOTHING: if a dish is listed twice in the same meal, keep the first one.
         conn.executemany(
             """
-            INSERT OR IGNORE INTO menu_entries (date, hall, meal, station, name, recipe_id)
+            INSERT INTO menu_entries (date, hall, meal, station, name, recipe_id)
             VALUES (?, ?, ?, ?, ?, ?)
+            ON CONFLICT DO NOTHING
             """,
             [
                 (menu_date.isoformat(), hall, item.meal, item.station, item.name, item.recipe_id)
@@ -304,7 +343,7 @@ def save_menu(conn: sqlite3.Connection, menu_date: date, hall: str, items: List[
         )
 
 
-def get_menu(conn: sqlite3.Connection, menu_date: date, hall: str) -> List[MenuRow]:
+def get_menu(conn: Connection, menu_date: date, hall: str) -> List[MenuRow]:
     """Get a hall's menu for one day, with each dish's nutrition attached.
 
     Returns:
@@ -315,9 +354,10 @@ def get_menu(conn: sqlite3.Connection, menu_date: date, hall: str) -> List[MenuR
         get_menu(conn, date(2026, 10, 12), "South Campus")[0].nutrition.protein_g  # -> 15.0
     """
     # LEFT JOIN keeps menu dishes even when they have no row in items yet.
+    # Both tables have name and recipe_id, so the menu's own get their own column names here.
     rows = conn.execute(
         """
-        SELECT menu_entries.name AS menu_name, menu_entries.recipe_id,
+        SELECT menu_entries.name AS menu_name, menu_entries.recipe_id AS menu_recipe_id,
                menu_entries.station, menu_entries.meal, items.*
         FROM menu_entries
         LEFT JOIN items ON items.recipe_id = menu_entries.recipe_id
@@ -329,7 +369,7 @@ def get_menu(conn: sqlite3.Connection, menu_date: date, hall: str) -> List[MenuR
     return [_row_to_menu_row(row) for row in rows]
 
 
-def get_nutrition(conn: sqlite3.Connection, recipe_id: str) -> Optional[NutritionLabel]:
+def get_nutrition(conn: Connection, recipe_id: str) -> Optional[NutritionLabel]:
     """Look up one dish's stored nutrition.
 
     Returns:
@@ -342,20 +382,20 @@ def get_nutrition(conn: sqlite3.Connection, recipe_id: str) -> Optional[Nutritio
     return None if row is None else _row_to_label(row)
 
 
-def _row_to_label(row: sqlite3.Row) -> NutritionLabel:
+def _row_to_label(row: Row) -> NutritionLabel:
     """Turn a row that has the items columns into a NutritionLabel (decoding allergens JSON)."""
     values = {column: row[column] for column in NUTRITION_COLUMNS}
     values["allergens"] = json.loads(values["allergens"])
     return NutritionLabel(**values)
 
 
-def _row_to_menu_row(row: sqlite3.Row) -> MenuRow:
+def _row_to_menu_row(row: Row) -> MenuRow:
     """Turn one joined database row into a MenuRow (nutrition=None if the join found nothing)."""
     # calories is NOT NULL in items, so NULL here means the LEFT JOIN found no item row.
     nutrition = _row_to_label(row) if row["calories"] is not None else None
     return MenuRow(
         name=row["menu_name"],
-        recipe_id=row["recipe_id"],
+        recipe_id=row["menu_recipe_id"],
         station=row["station"],
         meal=row["meal"],
         nutrition=nutrition,
@@ -383,7 +423,7 @@ class DishToLog:
 
 
 def _insert_meal_log(
-    conn: sqlite3.Connection, day: date, dish: DishToLog, photo_id: Optional[int], device_id: str
+    conn: Connection, day: date, dish: DishToLog, photo_id: Optional[int], device_id: str
 ) -> MealLog:
     """Insert one meal log WITHOUT committing, so the caller decides what is saved together.
 
@@ -397,24 +437,24 @@ def _insert_meal_log(
     label = get_nutrition(conn, dish.recipe_id)
     if label is None:
         raise UnknownDishError(dish.recipe_id)
-    cursor = conn.execute(
+    # RETURNING gives the new row back, including the id and logged_at the database filled in.
+    [row] = conn.execute(
         """
         INSERT INTO meal_logs
             (date, recipe_id, name, servings, calories, protein_g, carbs_g, fat_g,
              photo_id, device_id, suggested_servings)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        RETURNING *
         """,
         (day.isoformat(), dish.recipe_id, label.name, dish.servings,
          label.calories, label.protein_g, label.carbs_g, label.fat_g, photo_id, device_id,
          dish.suggested_servings),
-    )
-    # Read the row back so the result includes the id and logged_at SQLite filled in.
-    row = conn.execute("SELECT * FROM meal_logs WHERE id = ?", (cursor.lastrowid,)).fetchone()
+    ).fetchall()
     return _row_to_meal_log(row)
 
 
 def log_meal(
-    conn: sqlite3.Connection, day: date, recipe_id: str, servings: float,
+    conn: Connection, day: date, recipe_id: str, servings: float,
     photo_id: Optional[int] = None, *, device_id: str, suggested_servings: Optional[float] = None,
 ) -> Optional[MealLog]:
     """Log that a student ate `servings` of a dish on `day`.
@@ -444,7 +484,7 @@ def log_meal(
 
 
 def log_meals(
-    conn: sqlite3.Connection, day: date, dishes: List[DishToLog],
+    conn: Connection, day: date, dishes: List[DishToLog],
     photo_id: Optional[int] = None, *, device_id: str,
 ) -> List[MealLog]:
     """Log several dishes from one plate together: either all are saved or none are.
@@ -470,7 +510,7 @@ def log_meals(
         return [_insert_meal_log(conn, day, dish, photo_id, device_id) for dish in dishes]
 
 
-def get_meal_logs(conn: sqlite3.Connection, day: date, *, device_id: str) -> List[MealLog]:
+def get_meal_logs(conn: Connection, day: date, *, device_id: str) -> List[MealLog]:
     """Get every dish one device logged on `day`, oldest first. An empty list if none.
 
     Example:
@@ -484,7 +524,7 @@ def get_meal_logs(conn: sqlite3.Connection, day: date, *, device_id: str) -> Lis
     return [_row_to_meal_log(row) for row in rows]
 
 
-def delete_meal_log(conn: sqlite3.Connection, log_id: int, *, device_id: str) -> bool:
+def delete_meal_log(conn: Connection, log_id: int, *, device_id: str) -> bool:
     """Delete one of this device's meal logs.
 
     Returns:
@@ -501,7 +541,7 @@ def delete_meal_log(conn: sqlite3.Connection, log_id: int, *, device_id: str) ->
     return cursor.rowcount > 0
 
 
-def get_daily_totals(conn: sqlite3.Connection, day: date, *, device_id: str) -> DailyTotals:
+def get_daily_totals(conn: Connection, day: date, *, device_id: str) -> DailyTotals:
     """Add up one device's macros for a day, multiplying each dish by its servings.
 
     Returns:
@@ -526,7 +566,7 @@ def get_daily_totals(conn: sqlite3.Connection, day: date, *, device_id: str) -> 
     return DailyTotals(**dict(row))
 
 
-def get_totals_by_day(conn: sqlite3.Connection, start: date, end: date, *, device_id: str) -> Dict[date, DailyTotals]:
+def get_totals_by_day(conn: Connection, start: date, end: date, *, device_id: str) -> Dict[date, DailyTotals]:
     """Add up one device's macros for each day from `start` to `end` (both included).
 
     Returns:
@@ -560,7 +600,7 @@ def get_totals_by_day(conn: sqlite3.Connection, start: date, end: date, *, devic
     return totals_by_day
 
 
-def get_logged_days(conn: sqlite3.Connection, *, device_id: str) -> Set[date]:
+def get_logged_days(conn: Connection, *, device_id: str) -> Set[date]:
     """Get every day one device logged at least one dish on (used for the streak).
 
     Example:
@@ -571,7 +611,7 @@ def get_logged_days(conn: sqlite3.Connection, *, device_id: str) -> Set[date]:
 
 
 def save_photo(
-    conn: sqlite3.Connection, day: date, hall: str, meal: Optional[str], filename: str,
+    conn: Connection, day: date, hall: str, meal: Optional[str], filename: str,
     *, device_id: str, uploaded_on: Optional[date] = None,
 ) -> int:
     """Record a plate photo that was saved to disk as `filename`.
@@ -594,15 +634,15 @@ def save_photo(
         # -> 1
     """
     with conn:
-        cursor = conn.execute(
+        [row] = conn.execute(
             "INSERT INTO photos (date, hall, meal, filename, device_id, uploaded_on)"
-            " VALUES (?, ?, ?, ?, ?, ?)",
+            " VALUES (?, ?, ?, ?, ?, ?) RETURNING id",
             (day.isoformat(), hall, meal, filename, device_id, (uploaded_on or day).isoformat()),
-        )
-    return cursor.lastrowid
+        ).fetchall()
+    return row["id"]
 
 
-def photo_exists(conn: sqlite3.Connection, photo_id: int, *, device_id: str) -> bool:
+def photo_exists(conn: Connection, photo_id: int, *, device_id: str) -> bool:
     """Check whether this device uploaded a photo with this id.
 
     Another device's photo counts as missing, so nobody can attach labels to it.
@@ -616,7 +656,7 @@ def photo_exists(conn: sqlite3.Connection, photo_id: int, *, device_id: str) -> 
     return row is not None
 
 
-def count_photos(conn: sqlite3.Connection, day: date, *, device_id: str) -> int:
+def count_photos(conn: Connection, day: date, *, device_id: str) -> int:
     """Count the photos one device uploaded on a campus day (for the daily upload cap).
 
     Counts by upload day, not menu day, so uploading photos of old plates can't get around
@@ -626,13 +666,13 @@ def count_photos(conn: sqlite3.Connection, day: date, *, device_id: str) -> int:
         count_photos(conn, date(2026, 10, 15), device_id="d1")  # -> 3
     """
     row = conn.execute(
-        "SELECT COUNT(*) FROM photos WHERE COALESCE(uploaded_on, date) = ? AND device_id = ?",
+        "SELECT COUNT(*) AS photo_count FROM photos WHERE COALESCE(uploaded_on, date) = ? AND device_id = ?",
         (day.isoformat(), device_id),
     ).fetchone()
-    return row[0]
+    return row["photo_count"]
 
 
-def get_photo_labels(conn: sqlite3.Connection) -> List[PhotoLabels]:
+def get_photo_labels(conn: Connection) -> List[PhotoLabels]:
     """Get every photo that has at least one dish logged from it, oldest photo first.
 
     Photos nobody logged from are left out: with no dishes, there's nothing to learn.
@@ -669,7 +709,7 @@ def get_photo_labels(conn: sqlite3.Connection) -> List[PhotoLabels]:
     return list(labels_by_id.values())
 
 
-def _row_to_meal_log(row: sqlite3.Row) -> MealLog:
+def _row_to_meal_log(row: Row) -> MealLog:
     """Turn one meal_logs row into a MealLog (parsing the ISO date text back into a date)."""
     values = dict(row)
     values["date"] = date.fromisoformat(values["date"])

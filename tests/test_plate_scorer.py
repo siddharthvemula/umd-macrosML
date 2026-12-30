@@ -135,7 +135,7 @@ def test_warm_up_encodes_the_dishes_on_stored_menus(tmp_path, monkeypatch):
     conn.close()
     scorer = FakeModelScorer()
     monkeypatch.setattr(scorer, "_encode_images", lambda images: torch.eye(3)[[0] * len(images)])  # blank warm-up photo
-    monkeypatch.setattr(api.deps, "DEFAULT_DB_PATH", tmp_path / "test.db")
+    monkeypatch.setattr(api.deps, "DEFAULT_DATABASE", str(tmp_path / "test.db"))
     monkeypatch.setattr(api.deps, "get_scorer", lambda: scorer)
 
     api.deps.warm_up_scorer()
