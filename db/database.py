@@ -14,7 +14,7 @@ import sqlite3
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
-from typing import List, Optional
+from typing import Dict, List, Optional, Set
 
 from config import DB_PATH
 from scraper.label_parser import NutritionLabel
@@ -524,6 +524,48 @@ def get_daily_totals(conn: sqlite3.Connection, day: date, *, device_id: str) -> 
         (day.isoformat(), device_id),
     ).fetchone()
     return DailyTotals(**dict(row))
+
+
+def get_totals_by_day(conn: sqlite3.Connection, start: date, end: date, *, device_id: str) -> Dict[date, DailyTotals]:
+    """Add up one device's macros for each day from `start` to `end` (both included).
+
+    Returns:
+        A dict of day -> totals. Days with nothing logged are left out.
+
+    Example:
+        get_totals_by_day(conn, date(2026, 10, 11), date(2026, 10, 17), device_id="d1")
+        # -> {date(2026, 10, 12): DailyTotals(calories=460.4, ...)}
+    """
+    # GROUP BY makes one row per day, so a week is one query instead of seven. ISO dates sort
+    # as text in the same order as real dates, so BETWEEN works on them.
+    rows = conn.execute(
+        """
+        SELECT date,
+               SUM(calories * servings)  AS calories,
+               SUM(protein_g * servings) AS protein_g,
+               SUM(carbs_g * servings)   AS carbs_g,
+               SUM(fat_g * servings)     AS fat_g,
+               COUNT(*)                  AS meal_count
+        FROM meal_logs WHERE date BETWEEN ? AND ? AND device_id = ?
+        GROUP BY date
+        """,
+        (start.isoformat(), end.isoformat(), device_id),
+    ).fetchall()
+    totals_by_day = {}
+    for row in rows:
+        fields = dict(row)
+        totals_by_day[date.fromisoformat(fields.pop("date"))] = DailyTotals(**fields)
+    return totals_by_day
+
+
+def get_logged_days(conn: sqlite3.Connection, *, device_id: str) -> Set[date]:
+    """Get every day one device logged at least one dish on (used for the streak).
+
+    Example:
+        get_logged_days(conn, device_id="d1")  # -> {date(2026, 10, 11), date(2026, 10, 12)}
+    """
+    rows = conn.execute("SELECT DISTINCT date FROM meal_logs WHERE device_id = ?", (device_id,)).fetchall()
+    return {date.fromisoformat(row["date"]) for row in rows}
 
 
 def save_photo(

@@ -194,3 +194,12 @@ class DailySummaryOut(BaseModel):
     carbs_g: float
     fat_g: float
     meal_count: int
+
+
+class StreakOut(BaseModel):
+    """How many days in a row the student has logged at least one dish.
+
+    Example JSON: {"days": 4}
+    """
+
+    days: int
