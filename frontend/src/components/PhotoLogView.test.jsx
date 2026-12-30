@@ -1,17 +1,17 @@
-// Tests for the photo screen (PhotoLogView + GuessList). api.js is faked, so no backend or
+// Tests for the photo screen (PhotoLogView + PlateList). api.js is faked, so no backend or
 // CLIP model runs; we control what "the recognizer" answers and check what we sent it.
 
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, getMenu, logMeal, recognizePhoto } from '../api.js'
+import { ApiError, getMenu, logPlate, recognizePhoto } from '../api.js'
 import { todayOnCampus } from '../dates.js'
 import PhotoLogView from './PhotoLogView.jsx'
 
 vi.mock('../api.js', async (importOriginal) => ({
   ...(await importOriginal()), // keep the real ApiError class
   recognizePhoto: vi.fn(),
-  logMeal: vi.fn(),
+  logPlate: vi.fn(),
   getMenu: vi.fn(),
 }))
 
@@ -24,6 +24,11 @@ const TACOS = {
 const SALSA = {
   recipe_id: '222*1', name: 'Pico de Gallo', score: 0.004, suggested_servings: 1,
   nutrition: { calories: 10, protein_g: 0, carbs_g: 2, fat_g: 0 },
+}
+
+const BEANS = {
+  recipe_id: '444*1', name: 'Black Beans', score: 0.1, suggested_servings: 1,
+  nutrition: { calories: 120, protein_g: 7, carbs_g: 20, fat_g: 1 },
 }
 
 // Tacos as getMenu() returns it: menu items have no suggested_servings, only guesses do.
@@ -113,65 +118,131 @@ describe('PhotoLogView', () => {
     expect(recognizePhoto).toHaveBeenLastCalledWith(PLATE, 'yahentamitsi', 'Lunch', undefined)
   })
 
-  it('logs a guess at its suggested portion and tells App', async () => {
-    recognizePhoto.mockResolvedValue(resultOf([TACOS, SALSA]))
-    logMeal.mockResolvedValue({ id: 1, calories: 375.6 })
+  it('logs every ticked dish in one request, at the chosen portions, and tells App', async () => {
+    recognizePhoto.mockResolvedValue(resultOf([TACOS, SALSA, BEANS]))
+    logPlate.mockResolvedValue([{ id: 1, calories: 313 }, { id: 2, calories: 120 }])
     const onLogged = vi.fn()
     await renderAndUpload({ onLogged })
 
-    const tacoButtons = await screen.findByRole('group', { name: 'Log Beef Tacos' })
-    await userEvent.click(within(tacoButtons).getByRole('button', { name: 'Log 1.5x' }))
+    await userEvent.click(await screen.findByRole('checkbox', { name: 'Beef Tacos' }))
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Black Beans' }))
+    const tacos = screen.getByRole('group', { name: 'Portion of Beef Tacos' })
+    await userEvent.click(within(tacos).getByRole('button', { name: 'Fewer servings' }))  // 1.5x -> 1.25x
+    await userEvent.click(screen.getByRole('button', { name: 'Log 2 dishes · 433 cal' }))
 
-    // 7 is the photo_id from the recognize result: this log becomes a training label.
-    expect(logMeal).toHaveBeenCalledWith('111*1', 1.5, 7, 1.5, undefined)
-    expect(await screen.findByText('Logged 1.5x Beef Tacos (376 cal).')).toBeInTheDocument()
+    expect(logPlate).toHaveBeenCalledTimes(1)
+    const [dishes, photoId, date] = logPlate.mock.calls[0]
+    expect(dishes).toMatchObject([
+      { recipe_id: '111*1', servings: 1.25, suggested_servings: 1.5 },
+      { recipe_id: '444*1', servings: 1, suggested_servings: 1 },
+    ])
+    // 7 is the photo_id from the recognize result: these logs become training labels.
+    expect([photoId, date]).toEqual([7, undefined])
+    expect(await screen.findByText('Logged 2 dishes (433 cal).')).toBeInTheDocument()
     expect(onLogged).toHaveBeenCalledTimes(1)
   })
 
-  it("starts each guess at CLIP's suggested portion, labeled, and can be changed", async () => {
+  it('starts with nothing ticked, so an unchecked guess is never logged', async () => {
     recognizePhoto.mockResolvedValue(resultOf([TACOS, SALSA]))
-    logMeal.mockResolvedValue({ id: 1, calories: 250 })
     await renderAndUpload()
 
-    const tacos = await screen.findByRole('group', { name: 'Log Beef Tacos' })
-    expect(within(tacos).getByText('Suggested: 1.5x')).toBeInTheDocument()
-    expect(within(tacos).getByText('1.5x')).toBeInTheDocument()
-    expect(within(tacos).getByText('376 cal · 21g protein · 30g carbs · 18g fat')).toBeInTheDocument()
-    expect(within(screen.getByRole('group', { name: 'Log Pico de Gallo' })).getByText('Suggested: 1x')).toBeInTheDocument()
+    expect(await screen.findByRole('checkbox', { name: 'Beef Tacos' })).not.toBeChecked()
+    expect(screen.getByRole('checkbox', { name: 'Pico de Gallo' })).not.toBeChecked()
+    expect(screen.getByRole('button', { name: 'Tick the dishes on your plate' })).toBeDisabled()
+  })
 
-    await userEvent.click(within(tacos).getByRole('button', { name: 'Fewer servings' }))
-    await userEvent.click(within(tacos).getByRole('button', { name: 'Log 1.25x' }))
-    expect(logMeal).toHaveBeenCalledWith('111*1', 1.25, 7, 1.5, undefined)  // chosen 1.25, suggested 1.5
+  it('marks logged dishes and unticks them, so a second tap cannot log them again', async () => {
+    recognizePhoto.mockResolvedValue(resultOf([TACOS]))
+    logPlate.mockResolvedValue([{ id: 1, calories: 375.6 }])
+    await renderAndUpload()
+
+    await userEvent.click(await screen.findByRole('checkbox', { name: 'Beef Tacos' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Log 1 dish · 376 cal' }))
+
+    expect(await screen.findByText('Logged 1.5x Beef Tacos (376 cal).')).toBeInTheDocument()
+    expect(screen.getByText('✓ Logged')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Tick the dishes on your plate' })).toBeDisabled()
+  })
+
+  it('keeps the ticks after an error, so the student can try again', async () => {
+    recognizePhoto.mockResolvedValue(resultOf([TACOS]))
+    logPlate.mockRejectedValue(new ApiError("Can't reach the server.", null))
+    const onLogged = vi.fn()
+    await renderAndUpload({ onLogged })
+
+    await userEvent.click(await screen.findByRole('checkbox', { name: 'Beef Tacos' }))
+    await userEvent.click(screen.getByRole('button', { name: /^Log 1 dish/ }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't log your plate: Can't reach the server.")
+    expect(screen.getByRole('checkbox', { name: 'Beef Tacos' })).toBeChecked()
+    expect(screen.getByRole('button', { name: /^Log 1 dish/ })).toBeEnabled()
+    expect(onLogged).not.toHaveBeenCalled()
+  })
+
+  it('locks the plate and the photo inputs while logging', async () => {
+    recognizePhoto.mockResolvedValue(resultOf([TACOS]))
+    let finishRequest
+    logPlate.mockReturnValue(new Promise((resolve) => (finishRequest = resolve)))
+    await renderAndUpload()
+    await userEvent.click(await screen.findByRole('checkbox', { name: 'Beef Tacos' }))
+    await userEvent.click(screen.getByRole('button', { name: /^Log 1 dish/ }))
+
+    expect(screen.getByRole('button', { name: 'Logging…' })).toBeDisabled()
+    expect(screen.getByRole('checkbox', { name: 'Beef Tacos' })).toBeDisabled()
+    expect(screen.getByLabelText('Retake plate photo')).toBeDisabled()
+
+    finishRequest([{ id: 1, calories: 375.6 }])
+    expect(await screen.findByText('✓ Logged')).toBeInTheDocument()
+  })
+
+  it("starts each guess at CLIP's suggested portion, labeled, with live macros", async () => {
+    recognizePhoto.mockResolvedValue(resultOf([TACOS, SALSA]))
+    await renderAndUpload()
+
+    const tacos = await screen.findByRole('group', { name: 'Portion of Beef Tacos' })
+    expect(within(tacos).getByText('Suggested: 1.5x')).toBeInTheDocument()
+    expect(within(tacos).getByText('376 cal · 21g protein · 30g carbs · 18g fat')).toBeInTheDocument()
+
+    await userEvent.click(within(tacos).getByRole('button', { name: 'More servings' }))
+    expect(within(tacos).getByText('1.75x')).toBeInTheDocument()
+    expect(within(tacos).getByText('438 cal · 24.5g protein · 35g carbs · 21g fat')).toBeInTheDocument()
   })
 
   it("links logs to the newest photo's id after a re-analyze", async () => {
     recognizePhoto.mockResolvedValueOnce(resultOf([TACOS], 7)).mockResolvedValueOnce(resultOf([TACOS], 8))
-    logMeal.mockResolvedValue({ id: 1, calories: 250 })
+    logPlate.mockResolvedValue([{ id: 1, calories: 250 }])
     await renderAndUpload()
     await screen.findByText('Beef Tacos')
 
     await userEvent.selectOptions(screen.getByLabelText('Meal'), 'Lunch')
-    const tacoButtons = await screen.findByRole('group', { name: 'Log Beef Tacos' })
-    await userEvent.click(within(tacoButtons).getByRole('button', { name: 'Log 1.5x' }))
+    await userEvent.click(await screen.findByRole('checkbox', { name: 'Beef Tacos' }))
+    await userEvent.click(screen.getByRole('button', { name: /^Log 1 dish/ }))
 
-    expect(logMeal).toHaveBeenCalledWith('111*1', 1.5, 8, 1.5, undefined)
+    expect(logPlate).toHaveBeenCalledWith([expect.objectContaining({ recipe_id: '111*1' })], 8, undefined)
   })
 
-  it('logs a dish the recognizer missed from the menu search, linked to the photo', async () => {
+  it('adds a dish the recognizer missed to the plate, ticked, and logs it with the rest', async () => {
     const rice = { ...TACOS_ON_MENU, recipe_id: '333*1', name: 'Spanish Rice' }
     recognizePhoto.mockResolvedValue(resultOf([TACOS], 7))
     getMenu.mockResolvedValue({ items: [TACOS_ON_MENU, rice] })
-    logMeal.mockResolvedValue({ id: 2, calories: 250 })
+    logPlate.mockResolvedValue([{ id: 1, calories: 376 }, { id: 2, calories: 250 }])
     await renderAndUpload()
+    await userEvent.click(await screen.findByRole('checkbox', { name: 'Beef Tacos' }))
 
-    await userEvent.click(await screen.findByRole('button', { name: "Not listed? Search today's menu" }))
-    await userEvent.type(await screen.findByLabelText("Search today's menu"), 'rice')
-    const riceButtons = screen.getByRole('group', { name: 'Log Spanish Rice' })
-    // Searched dishes have no CLIP suggestion, so they start at 1x.
-    await userEvent.click(within(riceButtons).getByRole('button', { name: 'Log 1x' }))
+    await userEvent.click(screen.getByRole('button', { name: "Not listed? Search today's menu" }))
+    const search = await screen.findByLabelText("Search today's menu")
+    await userEvent.type(search, 'rice')
+    await userEvent.click(screen.getByRole('button', { name: 'Add Spanish Rice' }))
 
     expect(getMenu).toHaveBeenCalledWith('yahentamitsi', undefined)
-    expect(logMeal).toHaveBeenCalledWith('333*1', 1, 7, undefined, undefined)  // search: no suggestion
+    expect(search).toHaveValue('')  // ready for the next missed dish
+    expect(screen.getByRole('checkbox', { name: 'Spanish Rice' })).toBeChecked()
+
+    await userEvent.click(screen.getByRole('button', { name: /^Log 2 dishes/ }))
+    const [dishes, photoId] = logPlate.mock.calls[0]
+    expect(dishes.map((dish) => [dish.recipe_id, dish.servings])).toEqual([['111*1', 1.5], ['333*1', 1]])
+    expect(dishes[1].suggested_servings).toBeUndefined()  // CLIP never guessed this one
+    expect(photoId).toBe(7)
   })
 
   it('does not list a dish twice when it is already a guess', async () => {
@@ -282,15 +353,15 @@ describe('PhotoLogView', () => {
 
     it('files a logged dish under the chosen day and says so', async () => {
       recognizePhoto.mockResolvedValue(resultOf([TACOS]))
-      logMeal.mockResolvedValue({ id: 1, calories: 250 })
+      logPlate.mockResolvedValue([{ id: 1, calories: 250 }])
       render(<PhotoLogView hallId="yahentamitsi" />)
       fireEvent.change(screen.getByLabelText('Day'), { target: { value: PAST_DAY } })
       await userEvent.upload(screen.getByLabelText(/plate photo/i), PLATE)
 
-      const tacoButtons = await screen.findByRole('group', { name: 'Log Beef Tacos' })
-      await userEvent.click(within(tacoButtons).getByRole('button', { name: 'Log 1.5x' }))
+      await userEvent.click(await screen.findByRole('checkbox', { name: 'Beef Tacos' }))
+      await userEvent.click(screen.getByRole('button', { name: /^Log 1 dish/ }))
 
-      expect(logMeal).toHaveBeenCalledWith('111*1', 1.5, 7, 1.5, PAST_DAY)
+      expect(logPlate).toHaveBeenCalledWith([expect.objectContaining({ recipe_id: '111*1' })], 7, PAST_DAY)
       expect(await screen.findByText('Logged 1.5x Beef Tacos (250 cal) on Jan 5.')).toBeInTheDocument()
     })
 

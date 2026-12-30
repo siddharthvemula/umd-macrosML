@@ -1,26 +1,37 @@
-// The "not listed? search today's menu" box on the photo screen. When the recognizer
-// misses a dish, the student finds it here and logs it with the portion stepper; the
-// photo screen links that log to the photo, which makes it a correction label for
-// training. Display only: it gets the menu and an onLog callback, never calls the API.
+// The "not listed? search today's menu" box on the photo screen. When the recognizer misses
+// a dish, the student finds it here and adds it to the plate, where it's logged with the
+// rest. That log is linked to the photo, which makes it a correction label for training.
+// Display only: it gets the menu and an onAdd callback, never calls the API.
 
 import { useState } from 'react'
 import { searchMenu } from '../menu.js'
-import PortionStepper from './PortionStepper.jsx'
 
 /**
- * A search box over a day's menu, with a portion stepper on each match.
+ * A search box over a day's menu, with an Add button on each match.
  *
- * @param {{items: object[], meal: string, excludeIds: string[], loggingId: string|null,
- *   onLog: (item: object, servings: number) => void, dayLabel?: string}} props
+ * @param {{items: object[], meal: string, excludeIds: string[], disabled: boolean,
+ *   onAdd: (item: object) => void, dayLabel?: string}} props
  *   items: the day's menu from getMenu(). meal: "" for the whole day.
  *   dayLabel: names the menu in the label, "today's menu" (default) or "that day's menu".
- *   excludeIds: recipe IDs already shown as guesses, so they aren't listed twice.
+ *   excludeIds: recipe IDs already on the plate, so they aren't listed twice.
+ *   disabled: true while the plate is being logged.
  * @returns {JSX.Element}
- * @example <MenuSearch items={menu.items} meal="Lunch" excludeIds={['111*1']} loggingId={null} onLog={handleLog} />
+ * @example <MenuSearch items={menu.items} meal="Lunch" excludeIds={['111*1']} disabled={false} onAdd={addDish} />
  */
-export default function MenuSearch({ items, meal, excludeIds, loggingId, onLog, dayLabel = "today's menu" }) {
+export default function MenuSearch({ items, meal, excludeIds, disabled, onAdd, dayLabel = "today's menu" }) {
   const [query, setQuery] = useState('')
   const matches = searchMenu(items, query, { meal, excludeIds })
+
+  /**
+   * Adds a dish and empties the box. The added dish is no longer a match, so keeping the
+   * text could show "No dishes match" right after a successful add.
+   *
+   * @param {object} item - The chosen menu dish.
+   */
+  function handleAdd(item) {
+    onAdd(item)
+    setQuery('')
+  }
 
   return (
     <div className="menu-search">
@@ -36,12 +47,15 @@ export default function MenuSearch({ items, meal, excludeIds, loggingId, onLog, 
               <span className="dish-name">{item.name}</span>
               <span className="dish-meta">{`${item.station} · ${Math.round(item.nutrition.calories)} cal per serving`}</span>
             </div>
-            <PortionStepper
-              dishName={item.name}
-              nutrition={item.nutrition}
-              disabled={item.recipe_id === loggingId}
-              onLog={(servings) => onLog(item, servings)}
-            />
+            <button
+              type="button"
+              className="button menu-search-add"
+              aria-label={`Add ${item.name}`}
+              disabled={disabled}
+              onClick={() => handleAdd(item)}
+            >
+              Add
+            </button>
           </li>
         ))}
       </ul>

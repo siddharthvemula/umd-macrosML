@@ -1,7 +1,7 @@
 # The app's SQLite database: where scraped menus and nutrition are stored, plus the
 # meals a student logs. The scraper writes menus into it (save_menu, save_nutrition)
 # and the backend reads them (get_menu, get_nutrition) and manages meal logs
-# (log_meal, get_meal_logs, delete_meal_log, get_daily_totals). It also acts as our cache: has_nutrition lets the scraper skip
+# (log_meal, log_meals, get_meal_logs, delete_meal_log, get_daily_totals). It also acts as our cache: has_nutrition lets the scraper skip
 # dishes whose label we already have, so we don't re-download them from UMD.
 # Plate photos sent to the recognizer are recorded in `photos` (save_photo); a meal log
 # with a photo_id says "this dish was on that photo", which is our ML training label.
@@ -362,6 +362,57 @@ def _row_to_menu_row(row: sqlite3.Row) -> MenuRow:
     )
 
 
+class UnknownDishError(Exception):
+    """Raised when a dish can't be logged because we have no nutrition stored for it.
+
+    `recipe_id` says which dish, so the API can name it in its error message.
+    """
+
+    def __init__(self, recipe_id: str) -> None:
+        super().__init__(f"No nutrition stored for '{recipe_id}'.")
+        self.recipe_id = recipe_id
+
+
+@dataclass
+class DishToLog:
+    """One dish in a group being logged together (see log_meals)."""
+
+    recipe_id: str
+    servings: float
+    suggested_servings: Optional[float] = None
+
+
+def _insert_meal_log(
+    conn: sqlite3.Connection, day: date, dish: DishToLog, photo_id: Optional[int], device_id: str
+) -> MealLog:
+    """Insert one meal log WITHOUT committing, so the caller decides what is saved together.
+
+    Raises:
+        UnknownDishError: if we have no nutrition for the dish.
+
+    Example:
+        with conn:  # commits at the end, or undoes everything on an error
+            _insert_meal_log(conn, day, DishToLog("111*1", 1.5), None, "d1")
+    """
+    label = get_nutrition(conn, dish.recipe_id)
+    if label is None:
+        raise UnknownDishError(dish.recipe_id)
+    cursor = conn.execute(
+        """
+        INSERT INTO meal_logs
+            (date, recipe_id, name, servings, calories, protein_g, carbs_g, fat_g,
+             photo_id, device_id, suggested_servings)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (day.isoformat(), dish.recipe_id, label.name, dish.servings,
+         label.calories, label.protein_g, label.carbs_g, label.fat_g, photo_id, device_id,
+         dish.suggested_servings),
+    )
+    # Read the row back so the result includes the id and logged_at SQLite filled in.
+    row = conn.execute("SELECT * FROM meal_logs WHERE id = ?", (cursor.lastrowid,)).fetchone()
+    return _row_to_meal_log(row)
+
+
 def log_meal(
     conn: sqlite3.Connection, day: date, recipe_id: str, servings: float,
     photo_id: Optional[int] = None, *, device_id: str, suggested_servings: Optional[float] = None,
@@ -383,24 +434,40 @@ def log_meal(
     Example:
         log_meal(conn, date(2026, 10, 12), "111*1", 1.5, device_id="d1").calories  # -> 109.8
     """
-    label = get_nutrition(conn, recipe_id)
-    if label is None:
+    try:
+        with conn:
+            return _insert_meal_log(
+                conn, day, DishToLog(recipe_id, servings, suggested_servings), photo_id, device_id
+            )
+    except UnknownDishError:
         return None
+
+
+def log_meals(
+    conn: sqlite3.Connection, day: date, dishes: List[DishToLog],
+    photo_id: Optional[int] = None, *, device_id: str,
+) -> List[MealLog]:
+    """Log several dishes from one plate together: either all are saved or none are.
+
+    Args:
+        dishes: The dishes and how much of each was eaten.
+        photo_id: The plate photo they came from, or None. Check it with photo_exists first.
+        device_id: Which device logged them.
+
+    Returns:
+        The saved logs, in the same order as `dishes`.
+
+    Raises:
+        UnknownDishError: if any dish has no nutrition. Nothing is saved then.
+
+    Example:
+        log_meals(conn, day, [DishToLog("111*1", 1), DishToLog("222*1", 0.5)], device_id="d1")
+        # -> [MealLog(name="Banana", ...), MealLog(name="Spanish Rice", ...)]
+    """
+    # One `with conn` around the whole loop makes it one transaction: an error on the third
+    # dish also undoes the first two, so a plate is never half-logged.
     with conn:
-        cursor = conn.execute(
-            """
-            INSERT INTO meal_logs
-                (date, recipe_id, name, servings, calories, protein_g, carbs_g, fat_g,
-                 photo_id, device_id, suggested_servings)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (day.isoformat(), recipe_id, label.name, servings,
-             label.calories, label.protein_g, label.carbs_g, label.fat_g, photo_id, device_id,
-             suggested_servings),
-        )
-    # Read the row back so the result includes the id and logged_at SQLite filled in.
-    row = conn.execute("SELECT * FROM meal_logs WHERE id = ?", (cursor.lastrowid,)).fetchone()
-    return _row_to_meal_log(row)
+        return [_insert_meal_log(conn, day, dish, photo_id, device_id) for dish in dishes]
 
 
 def get_meal_logs(conn: sqlite3.Connection, day: date, *, device_id: str) -> List[MealLog]:
