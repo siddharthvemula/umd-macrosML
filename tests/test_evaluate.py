@@ -1,19 +1,26 @@
 # Tests for ml/evaluate.py. A fake scorer stands in for CLIP and a temporary SQLite
 # database holds a tiny menu, so these never load the model or touch real data.
 
+import sqlite3
 from datetime import date
 
 import pytest
 from PIL import Image
 
+import ml.evaluate
 from db.database import connect, save_menu, save_nutrition
 from ml.evaluate import (
     LabeledPhoto,
+    SkippedPlateError,
     append_history,
+    count_found,
     evaluate,
     find_unknown_dishes,
     load_candidates,
+    open_read_only,
+    prepare_plates,
     read_labels,
+    require_every_plate,
     score_photo,
     summarize,
 )
@@ -177,3 +184,70 @@ def test_append_history_writes_header_once(tmp_path):
     assert lines[0] == "run_date,template,photos,top1,top3,recall_at_5"
     assert lines[1] == "2026-10-14,{name},3,0.667,1.000,0.500"
     assert len(lines) == 3
+
+
+def test_evaluate_command_fails_when_a_plate_has_no_menu(conn, photo_dir):
+    # This is the bug that hid 8 of 11 plates: the run must stop and name each lost plate.
+    photos = [
+        LabeledPhoto("plate.jpg", DAY, "yahentamitsi", "Lunch", ["Pork Carnitas"]),
+        LabeledPhoto("plate.jpg", date(2026, 1, 1), "yahentamitsi", "Lunch", ["Pork Carnitas"]),
+        LabeledPhoto("gone.jpg", DAY, "yahentamitsi", "Lunch", ["Pork Carnitas"]),
+    ]
+    plates, problems = prepare_plates(photos, conn, photo_dir)
+    assert len(plates) == 1
+    with pytest.raises(SkippedPlateError, match="2 of 3(.|\n)*2026-01-01(.|\n)*gone.jpg"):
+        require_every_plate(problems, len(photos))
+    require_every_plate([], 3)  # nothing skipped: no error
+
+
+def test_main_exits_with_an_error_and_writes_no_history(conn, photo_dir, tmp_path, monkeypatch):
+    labels = tmp_path / "labels.csv"
+    labels.write_text("photo,date,hall,meal,dishes,notes\nplate.jpg,2026-01-01,yahentamitsi,Lunch,Rice,\n")
+    monkeypatch.setattr(ml.evaluate, "LABELS_PATH", labels)
+    monkeypatch.setattr(ml.evaluate, "EVAL_DIR", photo_dir)
+    monkeypatch.setattr(ml.evaluate, "DB_PATH", tmp_path / "test.db")
+    monkeypatch.setattr(ml.evaluate, "HISTORY_PATH", tmp_path / "history.csv")
+    monkeypatch.setattr("sys.argv", ["evaluate"])
+    with pytest.raises(SystemExit, match="1 of 1 labeled plates"):
+        ml.evaluate.main()
+    assert not (tmp_path / "history.csv").exists()
+
+
+def test_strict_read_labels_rejects_menu_unavailable(tmp_path):
+    path = tmp_path / "labels.csv"
+    path.write_text("photo,date,hall,meal,dishes,notes\nb.jpg,2026-10-14,yahentamitsi,Lunch,Rice,menu unavailable\n")
+    with pytest.raises(SkippedPlateError, match="b.jpg"):
+        read_labels(path, strict=True)
+
+
+def test_dish_removed_by_the_candidate_filter_counts_as_a_miss(conn, photo_dir, monkeypatch):
+    # Filtering a dish out of the guesses must not also remove it from the answer key.
+    monkeypatch.setattr(ml.evaluate, "is_candidate", lambda row: row.name != "Charro Beans")
+    photos = [LabeledPhoto("plate.jpg", DAY, "yahentamitsi", "Lunch", ["Pork Carnitas", "Charro Beans"])]
+    [result] = evaluate(photos, FakeScorer({"Pork Carnitas": 10.0}), conn, "{name}", photo_dir)
+    assert result.recall_at_5 == 0.5
+    assert count_found([result]) == (1, 2)
+
+
+def test_any_meal_widens_the_guesses_but_not_the_answers(conn, photo_dir):
+    save_nutrition(conn, "50*1", make_label("Waffle"))
+    save_menu(conn, DAY, "Yahentamitsi", [
+        MenuItem(name="Pork Carnitas", recipe_id="1*1", station="Grill", meal="Lunch"),
+        MenuItem(name="Waffle", recipe_id="50*1", station="Grill", meal="Breakfast"),
+    ])
+    photos = [LabeledPhoto("plate.jpg", DAY, "yahentamitsi", "Lunch", ["Pork Carnitas"])]
+    [lunch], _ = prepare_plates(photos, conn, photo_dir)
+    [whole_day], _ = prepare_plates(photos, conn, photo_dir, any_meal=True)
+    assert lunch.candidates == ["Pork Carnitas"]
+    assert whole_day.candidates == ["Pork Carnitas", "Waffle"]
+    assert whole_day.true_dishes == ["Pork Carnitas"]
+
+
+def test_evaluation_cannot_write_to_or_create_a_database(conn, tmp_path):
+    read_only = open_read_only(tmp_path / "test.db")
+    with pytest.raises(sqlite3.OperationalError):
+        read_only.execute("DELETE FROM items")
+    read_only.close()
+    with pytest.raises(SkippedPlateError):
+        open_read_only(tmp_path / "missing.db")
+    assert not (tmp_path / "missing.db").exists()
