@@ -326,3 +326,4 @@ One or two lines per real choice: what we picked, what we didn't, and why.
 - **Photos open on the day shown in the diary; the menu still logs to today.** The + sheet says which day each one uses.
 - **Favicon: a turtle whose shell is a plate with a fork,** drawn by us. Not UMD's Testudo logo, which is a trademark.
 - **Checked in Chromium** at 390px (dark and light), 320px and 1280px with made-up macros and a fake photo scorer: no overflow, nothing tappable under 44px tall.
+- **Second pass: calmer.** The first version (striped red calorie card, red and gold glow, gold + button) was too flashy. Now every card is a neutral surface, red marks only progress and main actions, gold is kept for carbs, the streak and confetti, and the menu's Log buttons are a soft tint so a long list isn't a column of solid red.

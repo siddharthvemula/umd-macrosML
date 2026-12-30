@@ -57,8 +57,8 @@ function CalorieCard({ calories, goal }) {
         <span className="calorie-goal">{`of ${goal.toLocaleString('en-US')} cal`}</span>
         <span className="calorie-left">{leftLabel(eaten, goal, '')}</span>
       </div>
-      <Ring fraction={calories / goal} radius={50} stroke={12}>
-        <Icon name="bolt" size={38} />
+      <Ring fraction={calories / goal} radius={50} stroke={8}>
+        <Icon name="bolt" size={28} />
       </Ring>
     </div>
   )
@@ -86,8 +86,8 @@ function MacroCard({ label, grams, goal, tone, overIsGood = false }) {
         <span className="macro-goal">{`/${goal}g`}</span>
       </span>
       <span className="macro-label">{label}</span>
-      <Ring fraction={grams / goal} radius={30} stroke={7}>
-        <Icon name={tone} />
+      <Ring fraction={grams / goal} radius={30} stroke={5}>
+        <Icon name={tone} size={20} />
       </Ring>
       <span className="macro-left">{leftLabel(eaten, goal, 'g', overIsGood)}</span>
     </div>

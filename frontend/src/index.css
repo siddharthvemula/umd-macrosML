@@ -7,34 +7,29 @@
 :root {
   /* Maryland's red and gold. These two never change with the theme. */
   --brand-red: #e21833;
-  --brand-red-dark: #a80d23;
   --brand-gold: #ffd200;
   --ink: #141416;
-  /* Faint diagonal stripes for the big red areas, a nod to the state flag. */
-  --stripes: repeating-linear-gradient(135deg, rgb(255 255 255 / 5.5%) 0 16px, transparent 16px 32px);
 
   /* Red for text and outlines. Lighter than the brand red, which is too dark to read on black. */
-  --accent: #ff5a6c;
-  --accent-soft: #3a1a1f;
-  --bg: #0b0b0d;
-  --surface: #1a1a1e;
-  --surface-2: #26262b;
-  --text: #f5f5f7;
+  --accent: #f0616f;
+  --accent-soft: #2e1c1f;
+  --bg: #111113;
+  --surface: #1a1a1d;
+  --surface-2: #242428;
+  --text: #ededf0;
   --muted: #a0a3ac;
-  --border: #2e2e34;
-  --track: #35353c;
+  --border: #29292e;
+  --track: #2d2d32;
   --success: #4ade80;
   --error: #ff7a88;
   --error-soft: #3a1a1f;
   --shadow: none;
   --skeleton: #2a2a30;
-  --glow-red: rgb(226 24 51 / 55%);
-  --glow-gold: rgb(255 210 0 / 14%);
 
   /* One color per macro. The name and icon are always next to it, so color is never the only clue. */
-  --macro-protein: #ff5a6c;
-  --macro-carbs: #ffd200;
-  --macro-fat: #f1f1f3;
+  --macro-protein: #f0616f;
+  --macro-carbs: #e2bb4a;
+  --macro-fat: #b8bac2;
   --warning: #f59e0b;
 
   /* Spacing scale: use these instead of one-off pixel values, so gaps line up everywhere. */
@@ -71,23 +66,21 @@
 :root[data-theme='light'] {
   --accent: #c8102e;
   --accent-soft: #fdecee;
-  --bg: #f6f5f3;
+  --bg: #faf9f7;
   --surface: #ffffff;
-  --surface-2: #efedea;
+  --surface-2: #f2f0ed;
   --text: #17181b;
   --muted: #5f646e;
-  --border: #e4e1dc;
-  --track: #dcd9d3;
+  --border: #ebe8e3;
+  --track: #ebe8e3;
   --success: #15803d;
   --error: #b30f28;
   --error-soft: #fdecee;
-  --shadow: 0 1px 3px rgb(16 24 40 / 8%);
+  --shadow: 0 1px 3px rgb(16 24 40 / 5%);
   --skeleton: #e6e4e0;
-  --glow-red: rgb(226 24 51 / 18%);
-  --glow-gold: rgb(255 210 0 / 16%);
-  --macro-protein: #e21833;
-  --macro-carbs: #e0a800; /* The brand gold is too pale to see on white. */
-  --macro-fat: #1b1b1d;
+  --macro-protein: #cf3346;
+  --macro-carbs: #d0a021; /* The brand gold is too pale to see on white. */
+  --macro-fat: #55585f;
   --warning: #b45309;
   color-scheme: light;
 }
@@ -95,12 +88,7 @@
 /* ---------- 3. Components ---------- */
 body {
   margin: 0;
-  /* The red and gold glow behind the header. It scrolls away with the page. */
-  background:
-    radial-gradient(circle at calc(50% + 150px) -40px, var(--glow-red), transparent 340px),
-    radial-gradient(circle at calc(50% - 190px) 0, var(--glow-gold), transparent 260px),
-    var(--bg);
-  background-repeat: no-repeat;
+  background: var(--bg);
 }
 
 * {
@@ -283,16 +271,14 @@ body {
   font-weight: 600;
 }
 
+/* The open day: a quiet pill, so the rings stay the only color in the strip. */
 .day[aria-current],
 .day[aria-current]:hover {
-  --ring: var(--brand-gold);
-  --track: rgb(255 255 255 / 30%);
-  background: var(--brand-red);
-  color: #ffffff;
+  background: var(--surface-2);
 }
 
 .day[aria-current] .day-name {
-  color: #ffffff;
+  color: var(--text);
 }
 
 .day-heading {
@@ -306,7 +292,8 @@ body {
 .day-heading h2 {
   margin: 0;
   font-size: var(--text-xl);
-  letter-spacing: -0.03em;
+  font-weight: 600;
+  letter-spacing: -0.02em;
 }
 
 .day-heading .link-button {
@@ -316,8 +303,9 @@ body {
 }
 
 .logged-heading {
-  margin: var(--space-4) 2px var(--space-2);
-  font-size: var(--text-lg);
+  margin: var(--space-5) 2px var(--space-3);
+  font-size: var(--text-base);
+  font-weight: 600;
 }
 
 /* Card: every screen section is one. */
@@ -406,19 +394,24 @@ summary:focus-visible {
 }
 
 .button--primary,
-.photo-notice-accept,
-.portions .portion-log {
+.photo-notice-accept {
   border-color: var(--brand-red);
   background: var(--brand-red);
   color: #ffffff;
 }
 
 .button--primary:hover:not(:disabled),
-.photo-notice-accept:hover:not(:disabled),
-.portions .portion-log:hover:not(:disabled) {
+.photo-notice-accept:hover:not(:disabled) {
   border-color: var(--brand-red);
   background: #c0122a;
   color: #ffffff;
+}
+
+/* The menu has a Log button on every row, so it's a soft tint: a column of solid red would shout. */
+.portions .portion-log {
+  border-color: transparent;
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 
 button:disabled {
@@ -704,55 +697,53 @@ input.menu-filter {
   place-items: center;
 }
 
-/* The big calorie card: always red and gold, in both themes. */
+/* The big calorie card: the same quiet surface as the others, with the one red ring. */
 .calorie-card {
-  --ring: var(--brand-gold);
-  --track: rgb(255 255 255 / 22%);
+  --ring: var(--brand-red);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: var(--space-4) 20px;
+  padding: var(--space-5);
   border-radius: 24px;
-  background: var(--stripes), linear-gradient(125deg, var(--brand-red), var(--brand-red-dark));
-  color: #ffffff;
+  background: var(--surface);
+  box-shadow: var(--shadow);
 }
 
 .calorie-card .ring {
-  width: min(124px, 34vw);
+  width: min(116px, 32vw);
+  color: var(--accent);
 }
 
 .calorie-value,
-.calorie-goal {
+.calorie-goal,
+.calorie-left {
   display: block;
 }
 
 .calorie-value {
   font-size: min(3rem, 13vw);
-  font-weight: 700;
+  font-weight: 600;
   line-height: 1;
-  letter-spacing: -0.05em;
+  letter-spacing: -0.04em;
   font-variant-numeric: tabular-nums;
 }
 
 .calorie-goal {
-  margin: var(--space-1) 0 10px;
-  font-size: 0.9rem;
+  margin: var(--space-2) 0 var(--space-3);
+  color: var(--muted);
+  font-size: 0.95rem;
 }
 
 .calorie-left {
-  display: inline-block;
-  padding: 5px 11px;
-  border-radius: var(--radius-pill);
-  background: rgb(0 0 0 / 30%);
-  font-size: var(--text-sm);
-  font-weight: 700;
+  font-size: 0.95rem;
+  font-weight: 600;
 }
 
 .macro-cards {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 10px;
-  margin-top: 10px;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
 }
 
 .macro-card {
@@ -771,15 +762,15 @@ input.menu-filter {
 .macro-card--over { --ring: var(--warning); }
 
 .macro-card .ring {
-  width: min(74px, 100%);
-  margin: var(--space-2) auto;
+  width: min(66px, 100%);
+  margin: var(--space-3) auto;
   color: var(--ring);
 }
 
 .macro-value {
-  font-size: 1.3rem;
-  font-weight: 700;
-  letter-spacing: -0.03em;
+  font-size: 1.25rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
 }
 
 .macro-goal,
@@ -961,23 +952,26 @@ input.menu-filter {
   white-space: nowrap;
 }
 
+/* One card with thin lines between dishes, rather than a card per dish. */
 .logged-meals {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
   list-style: none;
   margin: 0;
-  padding: 0;
+  padding: var(--space-1) 0;
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow);
 }
 
 .logged-meal {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  padding: var(--space-2) var(--space-1) var(--space-2) var(--space-4);
-  border-radius: 16px;
-  background: var(--surface);
-  box-shadow: var(--shadow);
+  margin-left: var(--space-4);
+  padding: var(--space-2) var(--space-1) var(--space-2) 0;
+}
+
+.logged-meal + .logged-meal {
+  border-top: 1px solid var(--border);
 }
 
 .logged-meal-info {
@@ -986,7 +980,7 @@ input.menu-filter {
 }
 
 .logged-meal-calories {
-  font-weight: 700;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -1016,7 +1010,7 @@ input.menu-filter {
   font-weight: 600;
 }
 
-/* The big first button: a tall striped red tile with a camera icon. */
+/* The big first button: a tall quiet tile with a red camera icon. */
 .photo-upload {
   display: flex;
   flex-direction: column;
@@ -1026,14 +1020,19 @@ input.menu-filter {
   min-height: 140px;
   padding: var(--space-5);
   border-radius: var(--radius);
-  background: var(--stripes), linear-gradient(125deg, var(--brand-red), var(--brand-red-dark));
-  color: #ffffff;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
   cursor: pointer;
-  transition: background 0.15s, transform 0.1s;
+  transition: border-color 0.15s, transform 0.1s;
 }
 
 .photo-upload:hover {
-  filter: brightness(1.08);
+  border-color: var(--accent);
+}
+
+.photo-upload .icon {
+  color: var(--accent);
 }
 
 .photo-upload:active {
@@ -1397,7 +1396,7 @@ input.menu-filter {
   border: 1px solid var(--border);
   border-radius: var(--radius-pill);
   background: var(--surface);
-  box-shadow: 0 6px 20px rgb(0 0 0 / 25%);
+  box-shadow: 0 4px 14px rgb(0 0 0 / 18%);
 }
 
 .tab {
@@ -1419,21 +1418,21 @@ input.menu-filter {
 }
 
 .tab[aria-current] {
-  background: var(--track);
+  background: var(--surface-2);
   color: var(--text);
 }
 
 .add-button {
   display: grid;
   place-items: center;
-  width: 64px;
-  height: 64px;
+  width: 60px;
+  height: 60px;
   padding: 0;
   border: none;
   border-radius: 50%;
-  background: var(--brand-gold);
-  color: var(--ink);
-  box-shadow: 0 6px 22px rgb(255 210 0 / 35%);
+  background: var(--brand-red);
+  color: #ffffff;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 25%);
   cursor: pointer;
   transition: transform 0.15s;
 }
@@ -1495,11 +1494,11 @@ input.menu-filter {
 }
 
 .add-choice:hover {
-  border-color: var(--macro-carbs);
+  border-color: var(--accent);
 }
 
 .add-choice .icon {
-  color: var(--macro-carbs);
+  color: var(--accent);
 }
 
 .add-choice-title {

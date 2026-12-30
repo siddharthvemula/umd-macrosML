@@ -109,7 +109,7 @@ function DayButton({ date, summary, calorieGoal, isSelected, isFuture, onSelect 
       onClick={() => onSelect(date)}
     >
       <span className="day-name">{longDay.slice(0, 3)}</span>
-      <Ring fraction={(summary?.calories ?? 0) / calorieGoal} radius={17} stroke={3.5} empty={isEmpty}>
+      <Ring fraction={(summary?.calories ?? 0) / calorieGoal} radius={17} stroke={3} empty={isEmpty}>
         {Number(date.slice(8))}
       </Ring>
     </button>
