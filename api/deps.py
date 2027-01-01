@@ -65,9 +65,10 @@ def get_today() -> date:
 
 
 # Photos the whole site may send to the model per day on Vercel. Its free plan has 4 hours of
-# computing a month and pauses the site past that. A photo takes ~3 s, up to ~13 s (an estimate)
-# if the model has to load first, so 30 a day stays under 4 hours even in the worst case.
-SITE_PHOTOS_PER_DAY = 30
+# computing a month and pauses the site past that. Measured on the laptop: 3.7 s a photo, plus 3 s
+# if the model has to load first. If Vercel is half as fast, 20 a day is at most 2.3 hours a month,
+# which leaves room for new dish names and ordinary page visits.
+SITE_PHOTOS_PER_DAY = 20
 
 
 @lru_cache(maxsize=1)
@@ -97,7 +98,7 @@ def get_site_photo_limit() -> int | None:
     """Return how many photos everyone together may upload per day, or None for no limit.
 
     Example:
-        get_site_photo_limit()  # -> None on a laptop, 30 on Vercel
+        get_site_photo_limit()  # -> None on a laptop, 20 on Vercel
     """
     return SITE_PHOTOS_PER_DAY if PHOTO_MODEL_URL else None
 

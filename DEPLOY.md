@@ -1,7 +1,8 @@
 # Putting the app online for $0
 
 Everything runs on Vercel's free Hobby plan, with a free Neon database. The reasons are in
-`DECISIONS.md` under "Hosting for $0". None of this has run on Vercel yet, so expect to fix a
+`DECISIONS.md` under "Hosting for $0". Both containers ran on the laptop with
+Vercel's free limits (2 GB, 1 CPU), but nothing has run on Vercel yet, so expect to fix a
 thing or two the first time.
 
 | Part | Where it runs | Built from |
@@ -12,34 +13,49 @@ thing or two the first time.
 | Meals, menus, nutrition | Neon (Postgres) | `db/database.py` |
 | Plate photos | Vercel Blob, private | `ml/photo_store.py` |
 
-## 1. Set up the project (Vercel website, ~10 minutes)
+## 1. Create the project (browser, vercel.com)
 
-1. **Add New > Project**, and import `umd-macrosML`. Stay on the Hobby plan. If it asks for a
-   framework, choose **Services**: `vercel.json` describes the rest. The first deploy may fail,
-   because the settings below aren't there yet. That's fine.
-2. In the project's **Storage** tab, create a **Neon** database on the free plan. Connect it to
-   **Production** only, so test deploys can't touch real meals. This adds `DATABASE_URL`.
-3. In **Storage**, create a **Blob** store with **private** access, also Production only. The app
-   needs `BLOB_READ_WRITE_TOKEN`; check that it's listed under **Settings > Environment Variables**.
-4. Under **Settings > Environment Variables**, add `CRON_SECRET` for Production. Make one with
-   `openssl rand -hex 32`.
-5. Redeploy.
+Merge the hosting pull request first: Vercel builds whatever is on `master`.
 
-Never paste these values into a file, a commit or a chat.
+1. Click **Add New > Project** and import `umd-macrosML`. Stay on the **Hobby** plan.
+2. Leave **Root Directory** as the top of the repo. Set the framework preset to **Services**.
+3. Click **Deploy**. The pages should build, but the app won't work yet: it has no database.
 
-## 2. Check it works
+## 2. Add the database and photo storage (browser, in that project)
+
+1. **Storage > Create**, pick **Neon**, choose the **Free** plan, and a region near Washington, D.C.
+   Connect it to your project with only **Production** ticked. This adds `DATABASE_URL`.
+2. **Storage > Create Storage > Blob > Continue**. Choose **Private**, and tick **Add a read-write
+   token env var to this connection**. Our containers need that token. Click **Create**.
+3. Open the new Blob store's **Projects** tab, click **⋯** next to the project, choose **Update
+   Project Connection**, and leave only **Production** ticked. Test deploys then can't touch real photos.
+
+## 3. Add the password for the daily scrape (Terminal, then browser)
+
+1. In Terminal, run `openssl rand -hex 32 | pbcopy`. It copies a random password without showing it.
+2. In the project, open **Settings > Environment Variables**. Add `CRON_SECRET`, paste, tick only
+   **Production**, and save.
+3. Check that `DATABASE_URL` and `BLOB_READ_WRITE_TOKEN` are in that list too.
+4. Open **Deployments**, click **⋯** on the newest one, then **Redeploy**. Settings only apply to new deploys.
+
+Never paste these values into a file, a commit or a chat, including Claude Code.
+
+## 4. Check it works (browser)
 
 1. Open `https://<your-app>.vercel.app/api/health`. It should say `{"status":"ok"}`.
-2. **Can Vercel reach UMD's site?** Go to **Observability > Schedules > daily-menus > Run Schedule**, then
-   read its log. "533 menu entries" is good. "ERROR ... menu failed" for both halls, on a day
-   the halls are open, probably means UMD blocks cloud servers: see "If UMD blocks Vercel" below.
-3. Upload a plate photo. Then look at the photo model's memory in **Observability**: it has to stay under 2 GB.
+2. Go to **Observability > Schedules > daily-menus > Run Schedule** and read its log. "533 menu
+   entries" is good. "ERROR ... menu failed" for both halls, on a day they're open, probably means
+   UMD blocks cloud servers: see "If UMD blocks Vercel" below.
+3. Upload a plate photo and check that you get guesses. Then check in **Observability** that the
+   photo model stayed under 2 GB of memory.
 
-## 3. Bring your meals over (on the laptop)
+## 5. Bring your meals over (Terminal on the laptop)
+
+Do this in Terminal, not in Claude Code, because it needs the database address, which holds the password.
 
 1. In the hosted app, log any one dish. Note the 8-character device code under Privacy.
 2. Note the device code in the laptop version too.
-3. Copy the database address from Neon, then run:
+3. Copy the database address from the Neon page in Vercel's **Storage** tab, then run:
 
 ```bash
 read -s DATABASE_URL && export DATABASE_URL   # paste the address, press Enter: nothing is shown or saved
@@ -61,7 +77,8 @@ The laptop can do the daily scrape instead, straight into the hosted database:
 ## The free limits
 
 - **4 hours of computing a month.** Past that, Vercel pauses the whole site. That's why the site
-  stops at 30 photos a day (`SITE_PHOTOS_PER_DAY` in `api/deps.py`). Check **Usage** now and then.
+  stops at 20 photos a day (`SITE_PHOTOS_PER_DAY` in `api/deps.py`). A paused
+  site doesn't come back by itself, so check **Usage** after the first week.
 - **1 GB of photos and 2,000 uploads a month.** If that runs out, photo guesses still work, but photos aren't saved.
 - **1 GB of database.**
 - Neither Vercel's Hobby plan nor Neon's free plan charges you for going over. They pause instead.
