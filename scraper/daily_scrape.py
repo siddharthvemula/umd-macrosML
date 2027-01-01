@@ -132,7 +132,11 @@ def format_result(result: ScrapeResult) -> str:
     Example:
         format_result(result)
         -> "South Campus: 533 menu entries, 304 unique dishes | labels: 12 fetched, 291 cached, 1 no data, 0 failed"
+        With an empty menu -> "South Campus: no menu posted (the hall may be closed)"
     """
+    if result.menu_entries == 0:
+        # UMD answered, but has nothing for this day. Say so, or it reads like something broke.
+        return f"{result.hall}: no menu posted (the hall may be closed)"
     summary = (
         f"{result.hall}: {result.menu_entries} menu entries, {result.unique_dishes} unique dishes"
         f" | labels: {result.labels_fetched} fetched, {result.labels_cached} cached,"

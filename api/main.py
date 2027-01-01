@@ -298,13 +298,18 @@ def daily_job(
 
     Returns:
         One line per hall, plus one about the dish names if the photo model is separate.
-        401 without the CRON_SECRET.
+        401 without the CRON_SECRET. 502 if every hall's menu failed, so the run shows up as
+        failed on Vercel instead of "Completed".
 
     Example:
         GET /cron/daily  # -> {"report": ["South Campus: 533 menu entries, ...", ...]}
     """
     remote = scorer if isinstance(scorer, RemotePlateScorer) else None
-    return {"report": run_daily_job(conn, fetcher, today, remote)}
+    report = run_daily_job(conn, fetcher, today, remote)
+    # The first lines are the halls. One hall failing still leaves a useful menu, so only all of them counts.
+    if all(line.startswith("ERROR") for line in report[:len(HALLS)]):
+        raise HTTPException(status_code=502, detail=report)
+    return {"report": report}
 
 
 def round_macro(value: float) -> float:
