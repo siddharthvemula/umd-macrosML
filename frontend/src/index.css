@@ -1,35 +1,36 @@
 /* Global styles for the whole app. Plain CSS, in three layers:
    1. Design tokens: every color, space, radius and font size is a variable on :root.
-   2. Dark mode: one media query swaps only the color variables, nothing else.
+   2. Light mode: one block swaps only the color variables, nothing else.
    3. Components: cards, buttons, dish rows... built only from the tokens. */
 
-/* ---------- 1. Design tokens ---------- */
+/* ---------- 1. Design tokens (dark mode is the default) ---------- */
 :root {
-  /* Colors (light). UMD red is the one accent; everything else is neutral gray. */
-  --accent: #e21833;
-  --accent-hover: #c0122a;
-  --accent-soft: #fdecee;
-  --on-accent: #ffffff;
-  --bg: #f4f5f7;
-  --surface: #ffffff;
-  --surface-2: #f1f2f5;
-  --text: #16181d;
-  --muted: #5f6672;
-  --border: #e3e5ea;
-  --success: #15803d;
-  --success-soft: #e8f6ee;
-  --error: #c0122a;
-  --error-soft: #fdecee;
-  --shadow: 0 1px 2px rgb(16 24 40 / 6%), 0 1px 3px rgb(16 24 40 / 8%);
-  --skeleton: #e6e8ec;
+  /* Maryland's red and gold. These two never change with the theme. */
+  --brand-red: #e21833;
+  --brand-gold: #ffd200;
+  --ink: #141416;
 
-  /* One color per macro ring. Checked with a palette validator for color-blind separation
-     and contrast in both themes (see DECISIONS.md). "Over goal" is a separate warning color. */
-  --macro-calories: #e21833;
-  --macro-protein: #2563eb;
-  --macro-carbs: #0d9488;
-  --macro-fat: #9333ea;
-  --warning: #b45309;
+  /* Red for text and outlines. Lighter than the brand red, which is too dark to read on black. */
+  --accent: #f0616f;
+  --accent-soft: #2e1c1f;
+  --bg: #111113;
+  --surface: #1a1a1d;
+  --surface-2: #242428;
+  --text: #ededf0;
+  --muted: #a0a3ac;
+  --border: #29292e;
+  --track: #2d2d32;
+  --success: #4ade80;
+  --error: #ff7a88;
+  --error-soft: #3a1a1f;
+  --shadow: none;
+  --skeleton: #2a2a30;
+
+  /* One color per macro. The name and icon are always next to it, so color is never the only clue. */
+  --macro-protein: #f0616f;
+  --macro-carbs: #e2bb4a;
+  --macro-fat: #b8bac2;
+  --warning: #f59e0b;
 
   /* Spacing scale: use these instead of one-off pixel values, so gaps line up everywhere. */
   --space-1: 4px;
@@ -39,8 +40,8 @@
   --space-5: 24px;
   --space-6: 32px;
 
-  --radius: 14px;
-  --radius-sm: 8px;
+  --radius: 22px;
+  --radius-sm: 12px;
   --radius-pill: 999px;
 
   /* Type scale. The system font looks native everywhere and needs no download. */
@@ -50,39 +51,38 @@
   --text-lg: 1.125rem;
   --text-xl: 1.5rem;
 
-  /* Lets the browser draw its own controls (select arrows, scrollbars) in the right theme. */
-  color-scheme: light dark;
+  /* How much room the floating bottom bar takes, so nothing hides behind it. */
+  --bottom-bar: calc(88px + env(safe-area-inset-bottom));
+
+  /* Lets the browser draw its own controls (select arrows, calendar) in the right theme. */
+  color-scheme: dark;
   font-family: var(--font);
   line-height: 1.45;
   color: var(--text);
   background: var(--bg);
 }
 
-/* ---------- 2. Dark mode (follows the phone/computer setting) ---------- */
-@media (prefers-color-scheme: dark) {
-  :root {
-    /* A lighter red: #e21833 is too dark to read as text on a near-black background. */
-    --accent: #ff4d61;
-    --accent-hover: #ff6b7c;
-    --accent-soft: #3a1a1f;
-    --bg: #0f1115;
-    --surface: #181b21;
-    --surface-2: #22262e;
-    --text: #eceef2;
-    --muted: #9aa1ad;
-    --border: #2c313a;
-    --success: #4ade80;
-    --success-soft: #14301f;
-    --error: #ff6b7c;
-    --error-soft: #3a1a1f;
-    --shadow: none;
-    --skeleton: #2a2f38;
-    --macro-calories: #f2384f;
-    --macro-protein: #3b82f6;
-    --macro-carbs: #0d9488;
-    --macro-fat: #a855f7;
-    --warning: #f59e0b;
-  }
+/* ---------- 2. Light mode (the sun/moon button sets data-theme on <html>) ---------- */
+:root[data-theme='light'] {
+  --accent: #c8102e;
+  --accent-soft: #fdecee;
+  --bg: #faf9f7;
+  --surface: #ffffff;
+  --surface-2: #f2f0ed;
+  --text: #17181b;
+  --muted: #5f646e;
+  --border: #ebe8e3;
+  --track: #ebe8e3;
+  --success: #15803d;
+  --error: #b30f28;
+  --error-soft: #fdecee;
+  --shadow: 0 1px 3px rgb(16 24 40 / 5%);
+  --skeleton: #e6e4e0;
+  --macro-protein: #cf3346;
+  --macro-carbs: #d0a021; /* The brand gold is too pale to see on white. */
+  --macro-fat: #55585f;
+  --warning: #b45309;
+  color-scheme: light;
 }
 
 /* ---------- 3. Components ---------- */
@@ -95,39 +95,220 @@ body {
   box-sizing: border-box;
 }
 
-/* Header: a full-width red bar with the title and the hall picker. */
-.app-header {
-  background: #e21833; /* Always the real UMD red, in both themes: it's the brand bar. */
-  color: #ffffff;
+/* Screens that aren't open. !important because some of them also set their own display. */
+[hidden] {
+  display: none !important;
 }
 
-.app-header-inner {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  max-width: 760px;
+.icon {
+  flex: none;
+}
+
+/* Header: logo, name, then the streak and the theme switch pushed to the right. */
+.app-header,
+.app {
+  width: 100%;
+  max-width: 640px;
   margin: 0 auto;
   padding: var(--space-4);
+}
+
+.app-header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding-bottom: 0;
+}
+
+.app-logo {
+  display: block;
+  border-radius: 9px;
 }
 
 .app-title {
+  flex: 1;
   margin: 0;
-  font-size: var(--text-xl);
-  letter-spacing: -0.01em;
-}
-
-.app-subtitle {
-  margin: 2px 0 0;
-  font-size: var(--text-sm);
-  opacity: 0.85;
+  font-size: 1.25rem;
+  letter-spacing: -0.02em;
 }
 
 .app {
-  max-width: 760px;
-  margin: 0 auto;
-  padding: var(--space-4);
+  /* Room to scroll the last item out from behind the bottom bar. */
+  padding-bottom: calc(var(--bottom-bar) + var(--space-3));
+}
+
+/* Round buttons that hold only an icon. 44px is Apple's minimum comfortable touch size. */
+.icon-button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+
+.icon-button:hover:not(:disabled) {
+  background: var(--surface-2);
+}
+
+.icon-button:disabled {
+  cursor: default;
+  opacity: 0.3;
+}
+
+.streak {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.streak--on {
+  color: var(--text);
+}
+
+.streak--on .icon {
+  color: var(--macro-carbs);
+}
+
+/* Week strip: a week's name between two arrows, then seven days with small rings. */
+.week-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.week-label {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 44px;
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-pill);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.week-label:hover {
+  background: var(--surface-2);
+}
+
+/* Invisible, but on top of the label: a tap lands on the real date input. */
+.week-label input[type='date'] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  min-height: 0;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+/* The input can't show its own focus outline while invisible, so the label shows it. */
+.week-label:focus-within {
+  outline: 2px solid var(--accent);
+}
+
+.week-days {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  justify-items: center;
+}
+
+.day {
+  --ring: var(--accent);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  max-width: 52px;
+  padding: 7px 0;
+  border: none;
+  border-radius: 16px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+  transition: background 0.15s, transform 0.1s;
+}
+
+.day:hover:not(:disabled) {
+  background: var(--surface-2);
+}
+
+.day:active:not(:disabled) {
+  transform: scale(0.94);
+}
+
+.day:disabled {
+  cursor: default;
+  opacity: 0.4;
+}
+
+.day .ring {
+  width: 38px;
+  font-size: var(--text-sm);
+  font-weight: 700;
+}
+
+.day-name {
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+/* The open day: a solid red tile with a gold ring, so it's clear at a glance which day this is. */
+.day[aria-current],
+.day[aria-current]:hover {
+  --ring: var(--brand-gold);
+  --track: rgb(255 255 255 / 30%);
+  background: var(--brand-red);
+  color: #ffffff;
+}
+
+.day[aria-current] .day-name {
+  color: #ffffff;
+}
+
+.day-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  margin: var(--space-2) 2px;
+}
+
+.day-heading h2 {
+  margin: 0;
+  font-size: var(--text-xl);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.day-heading .link-button {
+  min-height: 44px;
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+.logged-heading {
+  margin: var(--space-5) 2px var(--space-3);
+  font-size: var(--text-base);
+  font-weight: 600;
 }
 
 /* Card: every screen section is one. */
@@ -142,7 +323,8 @@ body {
 
 .card-title {
   margin: 0 0 var(--space-4);
-  font-size: var(--text-lg);
+  font-size: 1.25rem;
+  letter-spacing: -0.02em;
   font-weight: 700;
 }
 
@@ -168,31 +350,33 @@ summary:focus-visible {
   outline-offset: 2px;
 }
 
-/* The hall picker sits on the red header, so it gets white-on-red styling. */
 .hall-picker {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+  color: var(--muted);
   font-size: var(--text-sm);
   font-weight: 600;
 }
 
 .hall-picker select {
-  border-color: rgb(255 255 255 / 40%);
-  background: rgb(255 255 255 / 15%);
-  color: #ffffff;
+  flex: 1;
+  min-height: 44px;
+  padding: 0 40px 0 var(--space-4);
+  border-radius: var(--radius-pill);
+  /* Our own arrow: the browser's sits too close to the rounded edge. */
+  appearance: none;
+  background: var(--surface)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' fill='none' stroke='%238a919c' stroke-width='2.5' stroke-linecap='round' viewBox='0 0 24 24'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E")
+    no-repeat right 14px center;
+  font-size: var(--text-base);
   font-weight: 600;
 }
 
-/* Native option lists don't inherit the translucent header style, so keep them readable. */
-.hall-picker option {
-  color: #16181d;
-}
-
-/* Buttons. Secondary = outlined (stepper − / +, Delete); primary = filled red (main action, Log). */
+/* Buttons. Secondary = outlined (stepper − / +, Cancel); primary = filled red (main action, Log). */
 .button,
 .portions button,
-.logged-meal button,
 .photo-notice-accept {
   min-height: 36px;
   padding: 0 var(--space-3);
@@ -207,25 +391,30 @@ summary:focus-visible {
 }
 
 .button:hover:not(:disabled),
-.portions button:hover:not(:disabled),
-.logged-meal button:hover:not(:disabled) {
+.portions button:hover:not(:disabled) {
   border-color: var(--accent);
   color: var(--accent);
 }
 
 .button--primary,
-.photo-notice-accept,
-.portions .portion-log {
-  border-color: var(--accent);
-  background: var(--accent);
-  color: var(--on-accent);
+.photo-notice-accept {
+  border-color: var(--brand-red);
+  background: var(--brand-red);
+  color: #ffffff;
 }
 
 .button--primary:hover:not(:disabled),
-.photo-notice-accept:hover:not(:disabled),
-.portions .portion-log:hover:not(:disabled) {
-  background: var(--accent-hover);
-  color: var(--on-accent);
+.photo-notice-accept:hover:not(:disabled) {
+  border-color: var(--brand-red);
+  background: #c0122a;
+  color: #ffffff;
+}
+
+/* The menu has a Log button on every row, so it's a soft tint: a column of solid red would shout. */
+.portions .portion-log {
+  border-color: transparent;
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 
 button:disabled {
@@ -464,98 +653,142 @@ input.menu-filter {
   margin: 0;
 }
 
-/* "Today" dashboard: four rings, then the logged dishes. */
-.macro-totals {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: var(--space-3);
-  margin: 0 0 var(--space-4);
-  padding: 0;
-  list-style: none;
-}
-
-.macro-ring {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-  min-width: 0;
-  text-align: center;
-}
-
-.macro-ring--calories { --ring: var(--macro-calories); }
-.macro-ring--protein { --ring: var(--macro-protein); }
-.macro-ring--carbs { --ring: var(--macro-carbs); }
-.macro-ring--fat { --ring: var(--macro-fat); }
-.macro-ring--over { --ring: var(--warning); }
-
-/* The SVG and the centered numbers sit on top of each other in one square. */
-.macro-ring-chart {
+/* Rings. The box sets the size (width); --ring and --track set the colors. */
+.ring {
   position: relative;
-  width: 100%;
-  max-width: 120px;
+  display: block;
   aspect-ratio: 1;
-  margin-bottom: var(--space-1);
 }
 
-.macro-ring-chart svg {
+.ring > svg {
+  display: block;
   width: 100%;
   height: 100%;
   /* SVG circles start drawing at 3 o'clock; turn them so the fill starts at 12. */
   transform: rotate(-90deg);
 }
 
-.macro-ring-track,
-.macro-ring-fill {
+.ring-track,
+.ring-fill {
   fill: none;
-  stroke-width: 7;
 }
 
-.macro-ring-track {
-  stroke: var(--surface-2);
+.ring-track {
+  stroke: var(--track);
 }
 
-.macro-ring-fill {
+.ring-track--empty {
+  stroke-dasharray: 4 4;
+}
+
+.ring-fill {
   stroke: var(--ring);
   stroke-linecap: round;
-  /* The ring grows smoothly when a dish is logged instead of jumping. */
+  /* Fills up when it first appears, then grows smoothly when a dish is logged. */
+  animation: ring-fill 0.8s ease-out;
   transition: stroke-dashoffset 0.6s ease;
 }
 
-.macro-ring-center {
+@keyframes ring-fill {
+  from { stroke-dashoffset: var(--circumference); }
+}
+
+.ring-center {
   position: absolute;
   inset: 0;
+  display: grid;
+  place-items: center;
+}
+
+/* The big calorie card: the same quiet surface as the others, with the one red ring. */
+.calorie-card {
+  --ring: var(--brand-red);
   display: flex;
-  flex-direction: column;
   align-items: center;
-  justify-content: center;
+  justify-content: space-between;
+  padding: var(--space-5);
+  border-radius: 24px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
 }
 
-.macro-value {
-  font-size: var(--text-lg);
-  font-weight: 700;
-  line-height: 1.1;
+.calorie-card .ring {
+  width: min(116px, 32vw);
+  color: var(--accent);
+}
+
+.calorie-value,
+.calorie-goal,
+.calorie-left {
+  display: block;
+}
+
+.calorie-value {
+  font-size: min(3rem, 13vw);
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.04em;
   font-variant-numeric: tabular-nums;
 }
 
-.macro-goal {
+.calorie-goal {
+  margin: var(--space-2) 0 var(--space-3);
   color: var(--muted);
-  font-size: 0.7rem;
-  font-variant-numeric: tabular-nums;
+  font-size: 0.95rem;
 }
 
-.macro-label {
-  font-size: var(--text-sm);
+.calorie-left {
+  font-size: 0.95rem;
   font-weight: 600;
 }
 
-.macro-remaining {
+.macro-cards {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+}
+
+.macro-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: var(--space-3);
+  border-radius: 20px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.macro-card--protein { --ring: var(--macro-protein); }
+.macro-card--carbs { --ring: var(--macro-carbs); }
+.macro-card--fat { --ring: var(--macro-fat); }
+.macro-card--over { --ring: var(--warning); }
+
+.macro-card .ring {
+  width: min(66px, 100%);
+  margin: var(--space-3) auto;
+  color: var(--ring);
+}
+
+.macro-value {
+  font-size: 1.25rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.macro-goal,
+.macro-label,
+.macro-left {
   color: var(--muted);
-  font-size: 0.78rem;
+  font-size: 0.8rem;
   font-variant-numeric: tabular-nums;
 }
 
-.macro-ring--over .macro-remaining {
+.macro-left {
+  text-align: center;
+}
+
+.macro-card--over .macro-left {
   color: var(--warning);
   font-weight: 600;
 }
@@ -564,8 +797,8 @@ input.menu-filter {
 .goals-form {
   margin-bottom: var(--space-4);
   padding: var(--space-4);
-  border-radius: var(--radius-sm);
-  background: var(--surface-2);
+  border-radius: var(--radius);
+  background: var(--surface);
 }
 
 .goals-fields {
@@ -625,12 +858,14 @@ input.menu-filter {
   animation: skeleton-shine 1.4s ease-in-out infinite;
 }
 
-.skeleton--ring {
-  width: 100%;
-  max-width: 120px;
-  aspect-ratio: 1;
-  margin-bottom: var(--space-2);
-  border-radius: 50%;
+.skeleton--calories {
+  height: 156px;
+  border-radius: 24px;
+}
+
+.skeleton--macro {
+  height: 172px;
+  border-radius: 20px;
 }
 
 .skeleton--title {
@@ -661,7 +896,10 @@ input.menu-filter {
   .spinner { animation-duration: 2.4s; }
   /* No slide; it still disappears when useMealLogger removes it. */
   .toast { animation: none; }
-  .macro-ring-fill { transition: none; }
+  .ring-fill { animation: none; transition: none; }
+  /* The message still shows; the confetti doesn't. */
+  .confetti { display: none; }
+  .add-sheet[open], .add-sheet::backdrop { animation: none; }
 }
 
 /* "Logged ..." toast: floats above the bottom edge, fades in, then fades out by itself.
@@ -669,8 +907,8 @@ input.menu-filter {
 .toast {
   position: fixed;
   left: 50%;
-  /* env(safe-area-inset-bottom) keeps it above the iPhone home bar. */
-  bottom: calc(var(--space-5) + env(safe-area-inset-bottom));
+  /* Just above the bottom bar. */
+  bottom: var(--bottom-bar);
   z-index: 10;
   display: flex;
   align-items: center;
@@ -717,22 +955,45 @@ input.menu-filter {
   white-space: nowrap;
 }
 
+/* One card with thin lines between dishes, rather than a card per dish. */
 .logged-meals {
   list-style: none;
   margin: 0;
-  padding: 0;
+  padding: var(--space-1) 0;
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow);
 }
 
 .logged-meal {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
-  padding: var(--space-2) 0;
+  gap: var(--space-2);
+  margin-left: var(--space-4);
+  padding: var(--space-2) var(--space-1) var(--space-2) 0;
+}
+
+.logged-meal + .logged-meal {
   border-top: 1px solid var(--border);
 }
 
-.logged-meal .dish-name {
+.logged-meal-info {
   flex: 1;
+  min-width: 0;
+}
+
+.logged-meal-calories {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.logged-meal .icon-button {
+  color: var(--muted);
+}
+
+.logged-meal .icon-button:hover:not(:disabled) {
+  color: var(--error);
 }
 
 /* "Log from a photo": a big upload button, then the photo beside the guess cards. */
@@ -752,7 +1013,7 @@ input.menu-filter {
   font-weight: 600;
 }
 
-/* The big first button: a tall red tile with a camera icon. */
+/* The big first button: a tall quiet tile with a red camera icon. */
 .photo-upload {
   display: flex;
   flex-direction: column;
@@ -762,14 +1023,19 @@ input.menu-filter {
   min-height: 140px;
   padding: var(--space-5);
   border-radius: var(--radius);
-  background: var(--accent);
-  color: var(--on-accent);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
   cursor: pointer;
-  transition: background 0.15s, transform 0.1s;
+  transition: border-color 0.15s, transform 0.1s;
 }
 
 .photo-upload:hover {
-  background: var(--accent-hover);
+  border-color: var(--accent);
+}
+
+.photo-upload .icon {
+  color: var(--accent);
 }
 
 .photo-upload:active {
@@ -781,11 +1047,6 @@ input.menu-filter {
 .photo-retake:has(input:focus-visible) {
   outline: 2px solid var(--accent);
   outline-offset: 3px;
-}
-
-.photo-upload-icon {
-  font-size: 2.25rem;
-  line-height: 1;
 }
 
 .photo-upload-title {
@@ -832,7 +1093,7 @@ input.menu-filter {
   object-fit: cover;
 }
 
-/* Darkens the photo with a spinner on top while CLIP runs. */
+/* Darkens the photo with a spinner on top while the model runs. */
 .photo-overlay {
   position: absolute;
   inset: 0;
@@ -928,7 +1189,7 @@ input.menu-filter {
   width: 22px;
   height: 22px;
   margin: 0;
-  accent-color: var(--accent);
+  accent-color: var(--brand-red);
 }
 
 .guess-card.is-ticked {
@@ -985,10 +1246,18 @@ input.menu-filter {
 /* The shared log button stays in view at the bottom of the screen while the cards scroll. */
 .plate-log-bar {
   position: sticky;
-  bottom: 0;
+  /* Sits on top of the floating bottom bar. */
+  bottom: var(--bottom-bar);
   margin-top: var(--space-3);
-  padding: var(--space-2) 0 calc(var(--space-2) + env(safe-area-inset-bottom));
+  padding: var(--space-2) 0;
   background: var(--surface);
+  /* Covers the cards that would otherwise peek out between this bar and the bottom bar. */
+  box-shadow: 0 45px 0 var(--surface), 0 90px 0 var(--surface);
+}
+
+/* Keeps that cover inside the card. "clip", because "hidden" would break position: sticky. */
+.photo-log {
+  overflow: clip;
 }
 
 .plate-log {
@@ -1104,18 +1373,200 @@ input.menu-filter {
   cursor: pointer;
 }
 
+/* Bottom bar: a floating pill with the tabs, and the gold + button. */
+.bottom-bar {
+  position: fixed;
+  bottom: calc(var(--space-3) + env(safe-area-inset-bottom));
+  left: 50%;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: min(608px, 100% - 2 * var(--space-4));
+  transform: translateX(-50%);
+  /* The gap between the pill and the + lets taps through to the page behind it. */
+  pointer-events: none;
+}
+
+.bottom-bar > * {
+  pointer-events: auto;
+}
+
+.tabs {
+  display: flex;
+  gap: var(--space-1);
+  padding: 5px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  box-shadow: 0 4px 14px rgb(0 0 0 / 18%);
+}
+
+.tab {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-width: 104px;
+  height: 50px;
+  border: none;
+  border-radius: var(--radius-pill);
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.2s, color 0.2s;
+}
+
+.tab[aria-current] {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.add-button {
+  display: grid;
+  place-items: center;
+  width: 60px;
+  height: 60px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: var(--brand-red);
+  color: #ffffff;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 25%);
+  cursor: pointer;
+  transition: transform 0.15s;
+}
+
+.add-button:hover {
+  transform: scale(1.05);
+}
+
+.add-button:active {
+  transform: scale(0.92);
+}
+
+/* "Add food" sheet: slides up from the bottom over a dimmed page. */
+.add-sheet {
+  width: min(608px, 100% - 2 * var(--space-4));
+  max-width: none;
+  margin: auto auto calc(var(--space-4) + env(safe-area-inset-bottom));
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--text);
+}
+
+.add-sheet[open] {
+  animation: sheet-up 0.25s ease-out;
+}
+
+.add-sheet::backdrop {
+  background: rgb(0 0 0 / 65%);
+  animation: fade-in 0.2s;
+}
+
+@keyframes sheet-up {
+  from { opacity: 0; transform: translateY(40px); }
+}
+
+@keyframes fade-in {
+  from { opacity: 0; }
+}
+
+.add-choices {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.add-choice {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.add-choice:hover {
+  border-color: var(--accent);
+}
+
+.add-choice .icon {
+  color: var(--accent);
+}
+
+.add-choice-title {
+  margin: var(--space-3) 0 2px;
+  font-weight: 700;
+}
+
+.add-choice-hint {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.add-cancel {
+  width: 100%;
+  min-height: 48px;
+  margin-top: 10px;
+}
+
+/* Protein goal celebration: confetti falls once, and never blocks taps. */
+.celebration {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.celebration-message {
+  position: absolute;
+  top: calc(var(--space-5) + env(safe-area-inset-top));
+  left: 50%;
+  margin: 0;
+  padding: var(--space-3) var(--space-5);
+  border-radius: var(--radius-pill);
+  background: var(--brand-gold);
+  color: var(--ink);
+  font-weight: 700;
+  white-space: nowrap;
+  transform: translateX(-50%);
+  /* 3.5s matches CELEBRATION_MS in Celebration.jsx. */
+  animation: fade-in 0.3s, fade-in 0.4s 3.1s reverse forwards;
+}
+
+.confetti {
+  position: absolute;
+  top: -20px;
+  left: var(--x);
+  width: 9px;
+  height: 15px;
+  border-radius: 2px;
+  background: var(--brand-red);
+  animation: confetti-fall 2.4s var(--delay) ease-in both;
+}
+
+.confetti:nth-child(3n) { background: var(--brand-gold); }
+.confetti:nth-child(3n + 1) { background: var(--text); }
+
+@keyframes confetti-fall {
+  to { transform: translateY(105vh) rotate(720deg); }
+}
+
 /* Phones (~390px wide). Desktop keeps the side-by-side rows above; here each dish stacks
    (name, then macros, then buttons) so long names aren't squeezed into a narrow column, and
    everything tappable is at least 44px tall, Apple's minimum comfortable touch size. */
 @media (max-width: 480px) {
-  .app {
-    padding: var(--space-3);
-  }
-
-  .app-header-inner {
-    padding: var(--space-3) var(--space-4);
-  }
-
   /* Less inner padding on phones gives the content more of the narrow screen. */
   .card {
     padding: var(--space-4);
@@ -1143,24 +1594,6 @@ input.menu-filter {
 
   .card-header {
     flex-wrap: wrap;
-  }
-
-  /* Smaller ring text so "1108" and "/ 2000" fit inside a ~75px ring. */
-  .macro-totals {
-    gap: var(--space-2);
-  }
-
-  .macro-value {
-    font-size: var(--text-base);
-  }
-
-  .macro-goal {
-    font-size: 0.65rem;
-  }
-
-  .macro-ring-track,
-  .macro-ring-fill {
-    stroke-width: 6;
   }
 
   /* Less indent under a station on a narrow screen. */
@@ -1196,7 +1629,6 @@ input.menu-filter {
 
   .button,
   .portions button,
-  .logged-meal button,
   .photo-notice-accept {
     min-height: 44px;
     font-size: var(--text-base);
@@ -1204,15 +1636,6 @@ input.menu-filter {
 
   .photo-notice-accept {
     width: 100%;
-  }
-
-  /* The hall picker gets the full header width under the title. */
-  .hall-picker {
-    width: 100%;
-  }
-
-  .hall-picker select {
-    flex: 1;
   }
 
   /* Label above a full-width control, instead of a cramped label-and-control line. */

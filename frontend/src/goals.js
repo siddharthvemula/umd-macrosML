@@ -3,6 +3,7 @@
 // a personal display setting, and keeping them here needs no backend change.
 
 const GOALS_KEY = 'macros.goals'
+const CELEBRATED_KEY = 'macros.celebratedOn'
 
 // A typical active college student's day. Students change these in the app.
 export const DEFAULT_GOALS = Object.freeze({ calories: 2000, protein_g: 150, carbs_g: 225, fat_g: 65 })
@@ -63,4 +64,22 @@ export function saveGoals(goals) {
     // Blocked storage: the new goals still apply until the page is reloaded.
   }
   return clean
+}
+
+/**
+ * Allows one goal celebration per day: true the first time it's asked for a date, then false.
+ * Without this, deleting a dish and logging it again would replay the confetti.
+ *
+ * @param {string} date - "YYYY-MM-DD".
+ * @returns {boolean}
+ * @example claimCelebration('2026-12-30')  // -> true, then false
+ */
+export function claimCelebration(date) {
+  try {
+    if (window.localStorage.getItem(CELEBRATED_KEY) === date) return false
+    window.localStorage.setItem(CELEBRATED_KEY, date)
+  } catch {
+    // Blocked storage: celebrating twice is better than never.
+  }
+  return true
 }

@@ -10,7 +10,7 @@ import logging
 import sqlite3
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, UploadFile
@@ -18,11 +18,12 @@ from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, UploadFi
 from api.deps import get_db, get_device_id, get_fetcher, get_photo_dir, get_scorer, get_today, start_warm_up
 from api.schemas import (
     DailySummaryOut, GuessOut, HallOut, MealBatchIn, MealLogIn, MealLogOut, MenuItemOut, MenuOut,
-    NutritionOut, RecognizeOut,
+    NutritionOut, RecognizeOut, StreakOut,
 )
 from db.database import (
-    DishToLog, MealLog, UnknownDishError, count_photos, delete_meal_log, get_daily_totals, get_meal_logs,
-    get_menu, get_nutrition, log_meal, log_meals, photo_exists, save_photo,
+    DailyTotals, DishToLog, MealLog, UnknownDishError, count_photos, delete_meal_log, get_daily_totals,
+    get_logged_days, get_meal_logs, get_menu, get_nutrition, get_totals_by_day, log_meal, log_meals,
+    photo_exists, save_photo,
 )
 from ml.candidates import is_candidate
 from ml.photo_store import save_photo_file
@@ -402,7 +403,76 @@ def read_daily_summary(
         GET /summary  # -> {"date": "2026-10-12", "calories": 460.4, ..., "meal_count": 2}
     """
     day = log_date or today
-    totals = get_daily_totals(conn, day, device_id=device_id)
+    return to_summary_out(day, get_daily_totals(conn, day, device_id=device_id))
+
+
+# The app shows a week at a time; a month leaves room for a calendar view later. The cap
+# stops one request from asking for thousands of days.
+MAX_SUMMARY_DAYS = 31
+
+
+@app.get("/summary/range")
+def read_summary_range(
+    start: date,
+    end: date,
+    conn: sqlite3.Connection = Depends(get_db),
+    device_id: str = Depends(get_device_id),
+) -> list[DailySummaryOut]:
+    """Get this device's totals for every day from `start` to `end`, for the week strip.
+
+    Returns:
+        One summary per day, oldest first. Days with nothing logged are all zeros, so the
+        app doesn't have to fill gaps. 400 if the range is backwards or over MAX_SUMMARY_DAYS.
+
+    Example:
+        GET /summary/range?start=2026-10-11&end=2026-10-17  # -> 7 summaries
+    """
+    day_count = (end - start).days + 1
+    if not 1 <= day_count <= MAX_SUMMARY_DAYS:
+        raise HTTPException(
+            status_code=400, detail=f"Pick a range of 1 to {MAX_SUMMARY_DAYS} days, with start before end."
+        )
+    totals_by_day = get_totals_by_day(conn, start, end, device_id=device_id)
+    empty_day = DailyTotals(calories=0, protein_g=0, carbs_g=0, fat_g=0, meal_count=0)
+    days = [start + timedelta(days=offset) for offset in range(day_count)]
+    return [to_summary_out(day, totals_by_day.get(day, empty_day)) for day in days]
+
+
+@app.get("/streak")
+def read_streak(
+    conn: sqlite3.Connection = Depends(get_db),
+    today: date = Depends(get_today),
+    device_id: str = Depends(get_device_id),
+) -> StreakOut:
+    """Get how many days in a row this device has logged something.
+
+    Example:
+        GET /streak  # -> {"days": 4}
+    """
+    return StreakOut(days=count_streak(get_logged_days(conn, device_id=device_id), today))
+
+
+def count_streak(logged_days: set[date], today: date) -> int:
+    """Count the days in a row with a log, ending today (or yesterday).
+
+    Example:
+        count_streak({date(2026, 10, 11), date(2026, 10, 12)}, date(2026, 10, 12))  # -> 2
+    """
+    # Nothing logged yet today doesn't break the streak: the day isn't over.
+    day = today if today in logged_days else today - timedelta(days=1)
+    streak = 0
+    while day in logged_days:
+        streak += 1
+        day -= timedelta(days=1)
+    return streak
+
+
+def to_summary_out(day: date, totals: DailyTotals) -> DailySummaryOut:
+    """Turn a day's totals into the API shape, rounded for display.
+
+    Example:
+        to_summary_out(date(2026, 10, 12), totals)  # -> DailySummaryOut(calories=460.4, ...)
+    """
     return DailySummaryOut(
         date=day,
         calories=round_macro(totals.calories),

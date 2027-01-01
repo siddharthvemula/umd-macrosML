@@ -3,21 +3,21 @@
 // dashboard, the menu and the photo screen.
 
 /**
- * Placeholder rings for the dashboard while today's totals load.
+ * Placeholder calorie card and macro cards while a day's totals load.
  *
  * @returns {JSX.Element}
- * @example {!day && <RingsSkeleton />}
+ * @example {!day && <TotalsSkeleton />}
  */
-export function RingsSkeleton() {
+export function TotalsSkeleton() {
   return (
-    <ul className="macro-totals" aria-hidden="true">
-      {[0, 1, 2, 3].map((index) => (
-        <li key={index} className="macro-ring">
-          <span className="skeleton skeleton--ring" />
-          <span className="skeleton skeleton--text" />
-        </li>
-      ))}
-    </ul>
+    <div aria-hidden="true">
+      <span className="skeleton skeleton--calories" />
+      <div className="macro-cards">
+        {[0, 1, 2].map((index) => (
+          <span key={index} className="skeleton skeleton--macro" />
+        ))}
+      </div>
+    </div>
   )
 }
 

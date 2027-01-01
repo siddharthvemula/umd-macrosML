@@ -14,6 +14,7 @@ import { todayOnCampus } from '../dates.js'
 import { logButtonLabel, toPlateDish, updateDish } from '../plate.js'
 import { acceptPhotoNotice, hasAcceptedPhotoNotice } from '../privacy.js'
 import { usePlateLogger } from '../useMealLogger.js'
+import Icon from './Icons.jsx'
 import LogBanner from './LogBanner.jsx'
 import MenuSearch from './MenuSearch.jsx'
 import PlateList from './PlateList.jsx'
@@ -29,18 +30,19 @@ const MEALS = ['Breakfast', 'Brunch', 'Lunch', 'Dinner']
  * Like MenuView, App gives this a `key` of the hall ID, so switching halls clears the
  * photo and guesses (they came from the other hall's menu).
  *
- * @param {{hallId: string, onLogged?: () => void}} props
+ * @param {{hallId: string, startDay?: string, onLogged?: () => void}} props
+ *   startDay: "YYYY-MM-DD" to start the day picker on; leave out for today.
  * @returns {JSX.Element}
  * @example <PhotoLogView key={hallId} hallId="yahentamitsi" onLogged={() => setLogCount((c) => c + 1)} />
  */
-export default function PhotoLogView({ hallId, onLogged }) {
+export default function PhotoLogView({ hallId, startDay, onLogged }) {
   // Read once when the screen appears (a function, so localStorage isn't read on every render).
   const [noticeAccepted, setNoticeAccepted] = useState(hasAcceptedPhotoNotice)
   const [meal, setMeal] = useState('')
-  // The day the plate was eaten ("YYYY-MM-DD"). Starts as today; max stops future days.
+  // The day the plate was eaten ("YYYY-MM-DD"). Starts as startDay or today; max stops future days.
   // Read once; if the page stays open past midnight, the server's own "today" still rules.
   const [today] = useState(todayOnCampus)
-  const [plateDate, setPlateDate] = useState(today)
+  const [plateDate, setPlateDate] = useState(startDay ?? today)
   const [photo, setPhoto] = useState(null)
   // A temporary blob: URL so <img> can show the photo before (and without) uploading it.
   const [previewUrl, setPreviewUrl] = useState(null)
@@ -245,7 +247,7 @@ export default function PhotoLogView({ hallId, onLogged }) {
           {photoInput(
             'photo-upload',
             <>
-              <span className="photo-upload-icon" aria-hidden="true">📷</span>
+              <Icon name="camera" size={44} />
               <span className="photo-upload-title">Snap a plate photo</span>
             </>,
           )}

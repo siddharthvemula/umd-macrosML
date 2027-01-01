@@ -312,3 +312,19 @@ One or two lines per real choice: what we picked, what we didn't, and why.
 - **Kept the old prompt wording.** Tidied dish names found 1 more dish, which is noise.
 - **Eval: a skipped plate is now an error, and the answer key no longer depends on the candidate filter.** Before, it silently scored 3 of 11 plates, and a stricter filter would have raised the score by deleting hard dishes.
 - **The 5-second rule is unchanged from Experiment C; what's new is the GPU and the saved names.**
+
+## UMD redesign and previous days (2026-12-29)
+- **`GET /summary/range` returns a week of totals in one request** (one SQL query with `GROUP BY date`). Not chosen: calling `/summary` seven times, which needs no server change but is seven requests on every tap. Empty days come back as zeros, so the browser never fills gaps. Capped at 31 days.
+- **`GET /streak` is counted on the server,** because the browser only has one week loaded and a streak can be longer. Nothing logged yet today doesn't break it, since the day isn't over.
+- **The open day lives in `App` as `pastDay`, with `null` meaning today.** Storing today's date would leave the app stuck on yesterday when a phone keeps the tab open overnight. `useToday` checks the date again when the page is reopened.
+- **No separate "which week" state: the arrows move the open day by 7,** so the strip can't show a week that doesn't match the day below it.
+- **The calendar is the phone's own `<input type="date">`, invisible on top of the week's name.** Not chosen: a calendar package.
+- **Three screens (diary, menu, photo) stay mounted and are hidden with the `hidden` attribute.** Switching tabs keeps a photo in progress. Not chosen: a router, which is only worth it once screens need their own URLs.
+- **Dark is the default, with a switch saved in localStorage.** This replaces "follow the phone's setting". A small script in `index.html` sets the theme before the page is drawn, so light mode doesn't flash dark.
+- **Red, gold, black and white are the only colors.** Protein, carbs and fat are red, gold and black (white in dark mode), each with its own name and icon, so color is never the only clue. This replaces the blue, teal and purple rings.
+- **The celebration is for protein, not calories.** Confetti for eating 2,000 calories sends the wrong message. It shows once a day, only when a new log passes the goal, and extra protein shows "✓" instead of a warning. Confetti is CSS only, and it's off for people who reduce motion.
+- **Photos open on the day shown in the diary; the menu still logs to today.** The + sheet says which day each one uses.
+- **Favicon: a turtle whose shell is a plate with a fork,** drawn by us. Not UMD's Testudo logo, which is a trademark.
+- **Checked in Chromium** at 390px (dark and light), 320px and 1280px with made-up macros and a fake photo scorer: no overflow, nothing tappable under 44px tall.
+- **Second pass: calmer.** The first version (striped red calorie card, red and gold glow, gold + button) was too flashy. Now every card is a neutral surface, red marks only the open day, progress and main actions, gold is kept for the open day's ring, carbs, the streak and confetti, and the menu's Log buttons are a soft tint so a long list isn't a column of solid red.
+- **The calorie ring holds a fork and knife, not a lightning bolt,** so the ring reads as a plate. Not a flame: that already means the streak in the header.

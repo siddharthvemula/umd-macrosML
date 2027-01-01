@@ -3,7 +3,8 @@
 ## Current status (2026-12-29)
 
 - Done: scraper, API, React frontend, zero-shot CLIP photo guesses (ML v1), deploy prep (device IDs, privacy notice, photo metadata stripping, Docker image) and UI polish.
-- 371 tests pass (264 pytest + 107 Vitest).
+- 404 tests pass (272 pytest + 132 Vitest).
+- Added 2026-12-29: UMD redesign (week strip for previous days, streak, dark/light, tabs and a + button). README screenshots still show the old look; retake them with real data.
 - Added 2026-12-29: tick several dishes on a photo and log them with one button (`POST /meals/batch`). README screenshots still show the old photo screen; retake them.
 - Added 2026-10-23: condiment filter for CLIP, portion stepper with CLIP portion suggestions, `scripts/demo.sh`. Menus scraped through 2026-10-30.
 - Eval set is 11 labeled plates (2026-11-04): top-1 54.5% / top-3 72.7% / recall@5 38.5%. Menus scraped through 2026-11-04.

@@ -11,7 +11,7 @@ Students can also **snap a photo of their plate** and get the app's best guesses
 | <img src="docs/screenshots/dashboard.png" width="260" alt="Dashboard with calorie, protein, carb and fat rings and today's logged dishes"> | <img src="docs/screenshots/menu.png" width="260" alt="Menu search for 'chicken' showing dishes with macros and portion buttons"> | <img src="docs/screenshots/photo.png" width="260" alt="A plate photo with the top 5 dish guesses from today's menu"> |
 | Macro rings against editable daily goals, plus everything logged today | Every dish grouped by meal and station, with search and a portion stepper | Top 5 guesses from today's menu, ticked and logged together with one button |
 
-*Phone layout (390px wide). The app also supports desktop and dark mode.*
+*Phone layout (390px wide), from before the December 2026 redesign. The app also supports desktop.*
 
 ## Features
 
@@ -19,7 +19,10 @@ Students can also **snap a photo of their plate** and get the app's best guesses
 - Calories, protein, carbs and fat for every dish that has a UMD nutrition label
 - Log a whole plate at once from a photo: tick the dishes, set portions, tap one button
 - A − / + portion stepper (0.5x–3x in quarter steps) with live calories and macros; on a photo it starts at the model's small / medium / large portion guess
-- A daily dashboard with macro rings, editable goals, and the dishes you logged (with delete)
+- A daily diary with calorie and macro rings, editable goals, and the dishes you logged (with delete)
+- **Previous days:** a week strip with a calorie ring per day; tap a day, move by week, or pick any date from a calendar
+- A logging streak, and a small celebration when you hit your protein goal
+- Dark by default, with a light mode switch
 - **Log from a photo:** returns the top 5 guesses from today's menu, or from a past day's menu if you pick a date (it's fetched from UMD automatically if we don't have it). If the right dish is missing, you can search the menu for it. Each photo, along with the dishes the student logs from it, is saved as labeled training data.
 - No accounts: each phone gets a random device ID. A privacy notice appears before the camera opens, and photo metadata (such as GPS location) is removed before a photo is saved.
 
@@ -30,7 +33,7 @@ Students can also **snap a photo of their plate** and get the app's best guesses
 | Scraper | Python, `requests`, BeautifulSoup |
 | Database | SQLite |
 | Backend | FastAPI, Pydantic, Uvicorn |
-| Frontend | React 19 + Vite, plain CSS (design tokens, dark mode, no UI kit) |
+| Frontend | React 19 + Vite, plain CSS (design tokens, dark and light mode, no UI kit) |
 | ML | PyTorch + Hugging Face Transformers, SigLIP (`so400m-patch14-384` on a Mac's GPU, `base-patch16-224` on a CPU) |
 | Tests | pytest, Vitest + Testing Library |
 | Packaging | Docker (two-stage build, CPU-only torch) |
@@ -92,7 +95,7 @@ The Vite dev server forwards `/api/*` to FastAPI, so no CORS setup is needed. Th
 
 ## Tests
 
-**371 tests: 264 backend (pytest) and 107 frontend (Vitest).** All pass.
+**404 tests: 272 backend (pytest) and 132 frontend (Vitest).** All pass.
 
 ```bash
 .venv/bin/python -m pytest          # scraper, database, API, recognizer, evaluation, Docker config
@@ -107,7 +110,7 @@ The tests never contact the UMD site and never download a model. Scraper tests u
 |---|---|
 | `scraper/` | Downloads menu and nutrition-label pages, parses them, and saves them to the database |
 | `db/` | SQLite schema and queries. Logged meals copy the macros, so a later re-scrape can't change past totals |
-| `api/` | FastAPI routes: `/halls`, `/menu`, `/items`, `/meals`, `/summary`, `/recognize`, `/health` |
+| `api/` | FastAPI routes: `/halls`, `/menu`, `/items`, `/meals`, `/summary`, `/summary/range`, `/streak`, `/recognize`, `/health` |
 | `ml/` | Photo recognizer, photo storage (removes metadata), evaluation and training-data export |
 | `frontend/` | React app; all backend calls go through `src/api.js` |
 
