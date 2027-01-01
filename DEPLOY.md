@@ -43,9 +43,12 @@ Never paste these values into a file, a commit or a chat, including Claude Code.
 ## 4. Check it works (browser)
 
 1. Open `https://<your-app>.vercel.app/api/health`. It should say `{"status":"ok"}`.
-2. Go to **Observability > Schedules > daily-menus > Run Schedule** and read its log. "533 menu
-   entries" is good. "ERROR ... menu failed" for both halls, on a day they're open, probably means
-   UMD blocks cloud servers: see "If UMD blocks Vercel" below.
+2. Go to **Observability > Schedules > daily-menus > Run Schedule** and look for the line that starts
+   with "Daily job:" in the project's **Logs** (runtime logs, not CDN requests).
+   - "533 menu entries": it works.
+   - "no menu posted": UMD answered, but the hall is closed that day. Vercel isn't blocked.
+   - "ERROR ... menu for ... failed" for both halls, and the run shows as failed: Vercel couldn't
+     get the menus. If the message says 403, UMD blocks cloud servers: see "If UMD blocks Vercel" below.
 3. Upload a plate photo and check that you get guesses. Then check in **Observability** that the
    photo model stayed under 2 GB of memory.
 

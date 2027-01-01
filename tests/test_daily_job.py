@@ -1,6 +1,9 @@
 # Tests for the morning job (api/daily_job.py) and the address Vercel calls to start it.
 
+import subprocess
+import sys
 from datetime import date
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -14,6 +17,7 @@ from scraper.fetcher import FetchError
 from scraper.label_parser import parse_label_page
 from test_daily_scrape import read_fixture
 
+ROOT = Path(__file__).parent.parent
 DAY = date(2026, 10, 12)
 MENU = read_fixture("menu_south_campus_2026-10-12.html")
 LABEL = read_fixture("label_banana.html")
@@ -109,5 +113,23 @@ def test_the_scheduler_can_start_the_job(client, monkeypatch):
     monkeypatch.setattr(api.deps, "PHOTO_MODEL_URL", "http://model")  # so no model is loaded here
     response = client.get("/cron/daily", headers={"Authorization": "Bearer right-secret"})
     # conftest's downloader is always offline, so every hall reports an error instead of crashing.
-    assert response.status_code == 200
-    assert all(line.startswith("ERROR") for line in response.json()["report"][:len(HALLS)])
+    # If UMD blocks us, that has to show as a failed run on Vercel, not a completed one.
+    assert response.status_code == 502
+    assert all(line.startswith("ERROR") for line in response.json()["detail"][:len(HALLS)])
+
+
+def test_a_closed_hall_is_reported_as_no_menu(conn):
+    """Winter break: UMD answers, but has no menu. That isn't an error."""
+    class ClosedFetcher(FixtureFetcher):
+        def fetch_menu_html(self, location_num, day):
+            return "<html><body>NO DATA AVAILABLE</body></html>"
+
+    report = run_daily_job(conn, ClosedFetcher(), DAY, None, clock=lambda: 0.0)
+    assert report == [f"{hall}: no menu posted (the hall may be closed)" for hall in HALLS]
+
+
+def test_the_report_reaches_the_hosted_logs():
+    """Python drops info lines by default, which hid the whole report on Vercel."""
+    code = "import api.hosted, api.daily_job; api.daily_job.logger.info('Daily job: 533 menu entries')"
+    result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, cwd=ROOT)
+    assert "INFO Daily job: 533 menu entries" in result.stderr
