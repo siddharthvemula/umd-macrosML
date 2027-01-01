@@ -106,7 +106,7 @@ def test_timeout_raises_fetch_error():
 
 def test_connection_failure_raises_fetch_error():
     session = FakeSession(error=requests.ConnectionError())
-    with pytest.raises(FetchError, match="site down"):
+    with pytest.raises(FetchError, match="Could not reach"):
         make_fetcher(session).get_html("https://nutrition.umd.edu/")
 
 
@@ -153,3 +153,11 @@ def test_failed_request_still_counts_for_delay():
     session.error = None
     fetcher.get_html("https://nutrition.umd.edu/b")
     assert clock.sleeps == [2.0]
+
+
+def test_connection_error_says_what_went_wrong():
+    """A real refused connection: nothing listens on port 1. The reason has to reach the log."""
+    session = requests.Session()
+    session.trust_env = False  # don't go through a proxy
+    with pytest.raises(FetchError, match="ConnectionRefusedError"):
+        Fetcher(session=session).get_html("http://127.0.0.1:1/")
