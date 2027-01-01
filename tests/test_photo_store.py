@@ -3,10 +3,14 @@
 # memory, and files go into pytest's temporary folder.
 
 import io
+import json
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from threading import Thread
 
+import pytest
 from PIL import ExifTags, Image
 
-from ml.photo_store import clean_photo, save_photo_file
+from ml.photo_store import PhotoSaveError, clean_photo, save_photo_file, save_photo_to_blob
 
 GPS_IFD = ExifTags.IFD.GPSInfo
 MAKE = ExifTags.Base.Make
@@ -78,3 +82,60 @@ def test_saved_photo_has_the_same_pixels(tmp_path):
 def test_each_photo_gets_its_own_name(tmp_path):
     data = image_bytes("PNG")
     assert save_photo_file(tmp_path, data) != save_photo_file(tmp_path, data)
+
+
+@pytest.fixture
+def blob_server(monkeypatch):
+    """A tiny local stand-in for Vercel's storage, so the real vercel-blob package runs offline.
+
+    Yields the list of uploads it received. Set `blob_server.status = 500` to make uploads fail.
+    """
+
+    class Uploads(list):
+        status = 200
+
+    uploads = Uploads()
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_PUT(self):
+            body = self.rfile.read(int(self.headers["Content-Length"]))
+            uploads.append({"path": self.path, "headers": dict(self.headers.items()), "body": body})
+            answer = {"url": "https://x/p", "downloadUrl": "https://x/p", "pathname": "p", "contentType": "image/jpeg",
+                      "contentDisposition": "inline", "etag": "e"}
+            self.send_response(uploads.status)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(json.dumps(answer).encode())
+
+        def log_message(self, *args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    Thread(target=server.serve_forever, daemon=True).start()
+    monkeypatch.setenv("VERCEL_BLOB_API_URL", f"http://127.0.0.1:{server.server_port}")
+    monkeypatch.setenv("BLOB_READ_WRITE_TOKEN", "vercel_blob_rw_store123_secret")
+    monkeypatch.setenv("NO_PROXY", "127.0.0.1")
+    yield uploads
+    server.shutdown()
+
+
+def test_blob_upload_is_private_and_has_no_metadata(blob_server):
+    filename = save_photo_to_blob(image_bytes("JPEG", exif=phone_exif()))
+
+    [upload] = blob_server
+    headers = {name.lower(): value for name, value in upload["headers"].items()}
+    assert filename.endswith(".jpg") and filename in upload["path"]
+    assert headers["x-vercel-blob-access"] == "private"
+    assert not Image.open(io.BytesIO(upload["body"])).getexif()
+
+
+def test_failed_blob_upload_is_a_photo_save_error(blob_server):
+    blob_server.status = 400
+    with pytest.raises(PhotoSaveError):
+        save_photo_to_blob(image_bytes("PNG"))
+
+
+def test_folder_that_cannot_be_written_is_a_photo_save_error(tmp_path):
+    (tmp_path / "file").write_text("not a folder")
+    with pytest.raises(PhotoSaveError):
+        save_photo_file(tmp_path / "file", image_bytes("PNG"))

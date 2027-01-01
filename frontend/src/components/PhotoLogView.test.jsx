@@ -72,6 +72,14 @@ describe('PhotoLogView', () => {
     expect(screen.getByLabelText(/plate photo/i)).toBeInTheDocument()
   })
 
+  it('still lets you log the guesses when the photo could not be saved', async () => {
+    recognizePhoto.mockResolvedValue(resultOf([TACOS], null))
+    await renderAndUpload()
+
+    expect(await screen.findByRole('checkbox', { name: /Beef Tacos/ })).toBeInTheDocument()
+    expect(document.querySelector('.plate-log')).toBeInTheDocument()
+  })
+
   it('shows a short notice, with the full text only after "Read more"', async () => {
     window.localStorage.clear()
     render(<PhotoLogView hallId="yahentamitsi" />)

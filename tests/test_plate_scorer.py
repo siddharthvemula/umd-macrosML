@@ -5,6 +5,7 @@ import threading
 from datetime import date
 from pathlib import Path
 
+import numpy as np
 import pytest
 import torch
 from PIL import Image
@@ -15,8 +16,9 @@ from api.server import create_server
 from db.database import connect, save_menu, save_nutrition
 from fastapi.testclient import TestClient
 from ml.plate_scorer import (
-    CPU_MODEL, GPU_MODEL, PlateScorer, average_votes, load_embeddings, pick_model, plate_tiles, save_embeddings,
+    CPU_MODEL, GPU_MODEL, PlateScorer, load_embeddings, pick_model, plate_tiles, save_embeddings,
 )
+from ml.votes import average_votes
 from ml.recognizer import rank_menu_items
 from scraper.label_parser import NutritionLabel
 from scraper.menu_parser import MenuItem
@@ -68,9 +70,9 @@ def test_a_food_in_one_corner_is_found(plate):
 
 
 def test_votes_are_probabilities_even_when_scores_are_extreme():
-    votes = average_votes(torch.eye(2), torch.eye(2), 1000.0)
-    assert votes.exp().tolist() == pytest.approx([0.5, 0.5])
-    assert torch.isfinite(average_votes(torch.eye(1, 2), torch.eye(2), 1000.0)).all()  # no log(0)
+    votes = average_votes(np.eye(2), np.eye(2), 1000.0)
+    assert np.exp(votes).tolist() == pytest.approx([0.5, 0.5])
+    assert np.isfinite(average_votes(np.eye(1, 2), np.eye(2), 1000.0)).all()  # no log(0)
 
 
 def test_dish_names_and_the_photo_are_encoded_once(plate):
@@ -135,8 +137,8 @@ def test_warm_up_encodes_the_dishes_on_stored_menus(tmp_path, monkeypatch):
     conn.close()
     scorer = FakeModelScorer()
     monkeypatch.setattr(scorer, "_encode_images", lambda images: torch.eye(3)[[0] * len(images)])  # blank warm-up photo
-    monkeypatch.setattr(api.deps, "DEFAULT_DB_PATH", tmp_path / "test.db")
-    monkeypatch.setattr(api.deps, "get_scorer", lambda: scorer)
+    monkeypatch.setattr(api.deps, "DEFAULT_DATABASE", str(tmp_path / "test.db"))
+    monkeypatch.setattr(api.deps, "get_local_scorer", lambda: scorer)
 
     api.deps.warm_up_scorer()
 
@@ -148,7 +150,7 @@ def test_warm_up_encodes_the_dishes_on_stored_menus(tmp_path, monkeypatch):
 def test_a_failed_warm_up_is_only_logged(monkeypatch, caplog):
     def broken():
         raise OSError("no model")
-    monkeypatch.setattr(api.deps, "get_scorer", broken)
+    monkeypatch.setattr(api.deps, "get_local_scorer", broken)
     api.deps.warm_up_scorer()
     assert "warm-up failed" in caplog.text
 
@@ -157,7 +159,7 @@ def test_scorer_is_loaded_once_when_two_threads_ask(monkeypatch):
     # Two copies of the big model wouldn't fit in memory.
     loads = []
     monkeypatch.setattr(api.deps, "_load_app_scorer_once", api.deps.lru_cache(maxsize=1)(lambda: loads.append(1) or object()))
-    threads = [threading.Thread(target=api.deps.get_scorer) for _ in range(8)]
+    threads = [threading.Thread(target=api.deps.get_local_scorer) for _ in range(8)]
     for thread in threads:
         thread.start()
     for thread in threads:

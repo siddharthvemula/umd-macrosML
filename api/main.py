@@ -7,26 +7,30 @@
 # then open http://127.0.0.1:8000/docs to try the endpoints in the browser.
 
 import logging
-import sqlite3
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from datetime import date, timedelta
-from pathlib import Path
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, UploadFile
 
-from api.deps import get_db, get_device_id, get_fetcher, get_photo_dir, get_scorer, get_today, start_warm_up
+from api.deps import (
+    get_db, get_device_id, get_fetcher, get_photo_saver, get_scorer, get_site_photo_limit, get_today, require_cron_secret,
+    start_warm_up,
+)
 from api.schemas import (
     DailySummaryOut, GuessOut, HallOut, MealBatchIn, MealLogIn, MealLogOut, MenuItemOut, MenuOut,
     NutritionOut, RecognizeOut, StreakOut,
 )
+from api.daily_job import run_daily_job
+from api.remote_scorer import PhotoModelError, RemotePlateScorer
+from db.connection import Connection
 from db.database import (
-    DailyTotals, DishToLog, MealLog, UnknownDishError, count_photos, delete_meal_log, get_daily_totals,
+    DailyTotals, DishToLog, MealLog, UnknownDishError, claim_photo_scan, count_photos, delete_meal_log, get_daily_totals,
     get_logged_days, get_meal_logs, get_menu, get_nutrition, get_totals_by_day, log_meal, log_meals,
     photo_exists, save_photo,
 )
 from ml.candidates import is_candidate
-from ml.photo_store import save_photo_file
+from ml.photo_store import PhotoSaveError
 from ml.recognizer import BadPhotoError, ImageTextScorer, load_photo, rank_menu_items, suggest_servings
 from scraper.daily_scrape import HALLS, ScrapeError, scrape_hall
 from scraper.fetcher import Fetcher
@@ -58,7 +62,7 @@ HALL_NAMES_BY_ID: dict[str, str] = {hall_id(name): name for name in HALLS}
 
 
 @app.get("/health")
-def health_check(conn: sqlite3.Connection = Depends(get_db)) -> dict[str, str]:
+def health_check(conn: Connection = Depends(get_db)) -> dict[str, str]:
     """Tell a hosting service the server is up and can reach its database.
 
     Hosts call this every few seconds and restart the server if it stops answering.
@@ -99,7 +103,7 @@ def get_hall_name(hall: str) -> str:
     return hall_name
 
 
-def ensure_menu_stored(conn: sqlite3.Connection, fetcher: Fetcher, hall_name: str, day: date) -> None:
+def ensure_menu_stored(conn: Connection, fetcher: Fetcher, hall_name: str, day: date) -> None:
     """Scrape one hall's menu for a day if we have nothing stored for it.
 
     Lets a student photograph a plate from a day the daily scrape never ran. A failed
@@ -124,7 +128,7 @@ def read_menu(
     hall: str,
     # alias: the URL says ?date=..., but naming the variable `date` would hide the date type.
     menu_date: date | None = Query(None, alias="date"),
-    conn: sqlite3.Connection = Depends(get_db),
+    conn: Connection = Depends(get_db),
     today: date = Depends(get_today),
 ) -> MenuOut:
     """Get one hall's menu for a day, with each dish's nutrition.
@@ -146,7 +150,7 @@ def read_menu(
 
 
 @app.get("/items/{recipe_id}")
-def read_item_nutrition(recipe_id: str, conn: sqlite3.Connection = Depends(get_db)) -> NutritionOut:
+def read_item_nutrition(recipe_id: str, conn: Connection = Depends(get_db)) -> NutritionOut:
     """Get one dish's nutrition per serving by its UMD recipe ID.
 
     Returns:
@@ -170,11 +174,12 @@ def recognize_photo(
     meal: str | None = Form(None),
     # Which day's menu the plate came from (YYYY-MM-DD). Named plate_date so it doesn't hide the date type.
     plate_date: date | None = Form(None, alias="date"),
-    conn: sqlite3.Connection = Depends(get_db),
+    conn: Connection = Depends(get_db),
     today: date = Depends(get_today),
     scorer: ImageTextScorer = Depends(get_scorer),
     fetcher: Fetcher = Depends(get_fetcher),
-    photo_dir: Path = Depends(get_photo_dir),
+    site_limit: int | None = Depends(get_site_photo_limit),
+    save_photo_bytes: Callable[[bytes], str] = Depends(get_photo_saver),
     device_id: str = Depends(get_device_id),
 ) -> RecognizeOut:
     """Guess which of a day's dishes are on a plate photo (today's, unless a date is given).
@@ -191,11 +196,13 @@ def recognize_photo(
         Top 5 guesses, best first, each with nutrition so it can be logged right away,
         plus photo_id: the photo is saved, and POST /meals with that photo_id links a
         logged dish to it as a training label.
+        photo_id is null if the photo couldn't be stored; the guesses still come back.
         guesses is [] (and photo_id null, nothing saved) if no menu exists for that day
         (or for that meal). A saved photo is filed under that day, not the upload day.
         400 for a file that isn't an image (or no X-Device-Id) or a date in the future,
         413 if it's over 10 MB, 404 for an unknown hall,
-        429 if this device already uploaded 20 photos today.
+        429 if this device already uploaded 20 photos today, or (on Vercel) if the whole site
+        used up its daily photos, 503 if the photo model can't be reached.
 
     Example:
         POST /recognize  photo=plate.jpg, hall=yahentamitsi, meal=Lunch
@@ -234,17 +241,36 @@ def recognize_photo(
     for row in candidates:
         rows_by_name.setdefault(row.name, row)
 
-    guesses = rank_menu_items(image, list(rows_by_name), scorer)
-    # Only the 5 guesses get a portion size, not all ~130 candidates (3 prompts each).
-    servings = suggest_servings(image, [guess.name for guess in guesses], scorer)
+    # Last check before the expensive part, so only photos the model really reads are counted.
+    if rows_by_name and site_limit is not None and not claim_photo_scan(conn, today, site_limit):
+        raise HTTPException(
+            status_code=429,
+            detail="Everyone together used up today's free photo scans. Log from the menu instead.",
+        )
+
+    try:
+        guesses = rank_menu_items(image, list(rows_by_name), scorer)
+        # Only the 5 guesses get a portion size, not all ~130 candidates (3 prompts each).
+        servings = suggest_servings(image, [guess.name for guess in guesses], scorer)
+    except PhotoModelError as error:
+        logger.error("%s", error)
+        raise HTTPException(
+            status_code=503, detail="The photo model isn't answering. Try again in a minute, or log from the menu."
+        ) from error
 
     # Save only photos someone could label: with no guesses there's no menu to pick from.
     # The file is written before the database row, so a row never points to a missing file.
     photo_id = None
     if guesses:
-        filename = save_photo_file(photo_dir, data)
+        try:
+            filename = save_photo_bytes(data)
+        except PhotoSaveError as error:
+            # The student still gets the guesses and can log them. We only lose a training photo.
+            logger.error("%s", error)
+            filename = None
         # Filed under the plate's day (that's the menu it was matched to); the cap counts the upload day.
-        photo_id = save_photo(conn, day, hall_name, meal, filename, device_id=device_id, uploaded_on=today)
+        if filename:
+            photo_id = save_photo(conn, day, hall_name, meal, filename, device_id=device_id, uploaded_on=today)
 
     return RecognizeOut(
         hall=hall, date=day, meal=meal, photo_id=photo_id,
@@ -259,6 +285,26 @@ def recognize_photo(
             for guess in guesses
         ],
     )
+
+
+@app.get("/cron/daily", dependencies=[Depends(require_cron_secret)])
+def daily_job(
+    conn: Connection = Depends(get_db),
+    fetcher: Fetcher = Depends(get_fetcher),
+    scorer: ImageTextScorer = Depends(get_scorer),
+    today: date = Depends(get_today),
+) -> dict[str, list[str]]:
+    """Scrape today's menus. Vercel's scheduler calls this every morning (see vercel.json).
+
+    Returns:
+        One line per hall, plus one about the dish names if the photo model is separate.
+        401 without the CRON_SECRET.
+
+    Example:
+        GET /cron/daily  # -> {"report": ["South Campus: 533 menu entries, ...", ...]}
+    """
+    remote = scorer if isinstance(scorer, RemotePlateScorer) else None
+    return {"report": run_daily_job(conn, fetcher, today, remote)}
 
 
 def round_macro(value: float) -> float:
@@ -290,7 +336,7 @@ def to_meal_log_out(log: MealLog) -> MealLogOut:
 @app.post("/meals", status_code=201)
 def create_meal_log(
     meal: MealLogIn,
-    conn: sqlite3.Connection = Depends(get_db),
+    conn: Connection = Depends(get_db),
     today: date = Depends(get_today),
     device_id: str = Depends(get_device_id),
 ) -> MealLogOut:
@@ -327,7 +373,7 @@ def create_meal_log(
 @app.post("/meals/batch", status_code=201)
 def create_meal_logs(
     batch: MealBatchIn,
-    conn: sqlite3.Connection = Depends(get_db),
+    conn: Connection = Depends(get_db),
     today: date = Depends(get_today),
     device_id: str = Depends(get_device_id),
 ) -> list[MealLogOut]:
@@ -362,7 +408,7 @@ def create_meal_logs(
 @app.get("/meals")
 def list_meal_logs(
     log_date: date | None = Query(None, alias="date"),
-    conn: sqlite3.Connection = Depends(get_db),
+    conn: Connection = Depends(get_db),
     today: date = Depends(get_today),
     device_id: str = Depends(get_device_id),
 ) -> list[MealLogOut]:
@@ -377,7 +423,7 @@ def list_meal_logs(
 @app.delete("/meals/{log_id}", status_code=204)
 def remove_meal_log(
     log_id: int,
-    conn: sqlite3.Connection = Depends(get_db),
+    conn: Connection = Depends(get_db),
     device_id: str = Depends(get_device_id),
 ) -> None:
     """Delete one logged dish. 204 (empty response) on success, 404 if this device has
@@ -393,7 +439,7 @@ def remove_meal_log(
 @app.get("/summary")
 def read_daily_summary(
     log_date: date | None = Query(None, alias="date"),
-    conn: sqlite3.Connection = Depends(get_db),
+    conn: Connection = Depends(get_db),
     today: date = Depends(get_today),
     device_id: str = Depends(get_device_id),
 ) -> DailySummaryOut:
@@ -415,7 +461,7 @@ MAX_SUMMARY_DAYS = 31
 def read_summary_range(
     start: date,
     end: date,
-    conn: sqlite3.Connection = Depends(get_db),
+    conn: Connection = Depends(get_db),
     device_id: str = Depends(get_device_id),
 ) -> list[DailySummaryOut]:
     """Get this device's totals for every day from `start` to `end`, for the week strip.
@@ -440,7 +486,7 @@ def read_summary_range(
 
 @app.get("/streak")
 def read_streak(
-    conn: sqlite3.Connection = Depends(get_db),
+    conn: Connection = Depends(get_db),
     today: date = Depends(get_today),
     device_id: str = Depends(get_device_id),
 ) -> StreakOut:

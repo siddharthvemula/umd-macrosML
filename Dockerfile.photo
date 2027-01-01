@@ -1,0 +1,31 @@
+# The photo model for Vercel (see vercel.json): ml/photo_service.py plus the SigLIP model.
+# Only the API can reach it. The laptop's all-in-one image is the plain Dockerfile.
+
+FROM python:3.12-slim
+
+ENV PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    HF_HOME=/app/hf-cache
+WORKDIR /app
+
+# CPU-only torch: the normal one includes ~3 GB of GPU libraries this server can't use.
+RUN pip install --index-url https://download.pytorch.org/whl/cpu torch==2.14.1
+COPY requirements.txt .
+RUN pip install -r requirements.txt
+
+# Download the model while building, so waking up never waits for Hugging Face. The name must
+# match ml/plate_scorer.py's CPU_MODEL. Only one copy of the weights is fetched.
+RUN python -c "from huggingface_hub import snapshot_download; \
+name = 'google/siglip-base-patch16-224'; \
+snapshot_download(name, allow_patterns=['*.json', 'model.safetensors'])"
+ENV HF_HUB_OFFLINE=1
+# The free plan gives 1 CPU, but torch starts a thread for every core it sees on the host, and
+# they slow each other down. If this ever gets more CPUs, raise this to match.
+ENV OMP_NUM_THREADS=1
+
+COPY config.py ./
+COPY db/ db/
+COPY ml/ ml/
+COPY scraper/ scraper/
+
+CMD ["sh", "-c", "exec uvicorn ml.photo_service:app --host 0.0.0.0 --port ${PORT:-80}"]

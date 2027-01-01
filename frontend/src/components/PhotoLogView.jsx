@@ -10,6 +10,7 @@
 
 import { useEffect, useState } from 'react'
 import { getMenu, recognizePhoto } from '../api.js'
+import { shrinkPhoto } from '../shrink.js'
 import { todayOnCampus } from '../dates.js'
 import { logButtonLabel, toPlateDish, updateDish } from '../plate.js'
 import { acceptPhotoNotice, hasAcceptedPhotoNotice } from '../privacy.js'
@@ -87,7 +88,7 @@ export default function PhotoLogView({ hallId, startDay, onLogged }) {
     setPlate(null)
     setPhotoId(null)
     try {
-      const result = await recognizePhoto(photoFile, hallId, mealName, dateValue)
+      const result = await recognizePhoto(await shrinkPhoto(photoFile), hallId, mealName, dateValue)
       setPlate(result.guesses.map((guess) => toPlateDish(guess)))
       setPhotoId(result.photo_id)
     } catch (err) {
@@ -175,6 +176,9 @@ export default function PhotoLogView({ hallId, startDay, onLogged }) {
     acceptPhotoNotice()
     setNoticeAccepted(true)
   }
+
+  // Guesses can come without a saved photo (e.g. photo storage is full), and can still be logged.
+  const canLog = plate != null && (photoId != null || plate.length > 0)
 
   if (!noticeAccepted) {
     return (
@@ -284,13 +288,12 @@ export default function PhotoLogView({ hallId, startDay, onLogged }) {
             {error && <p className="notice notice--error">{error}</p>}
             {plate && <PlateList plate={plate} disabled={loggingPlate} onChange={changeDish} />}
 
-            {/* Only with a saved photo: a correction is only useful linked to the photo it fixes. */}
-            {plate && photoId != null && !searchOpen && (
+            {canLog && !searchOpen && (
               <button type="button" className="button not-listed" onClick={openSearch}>
                 Not listed? Search {dayLabel}
               </button>
             )}
-            {plate && photoId != null && searchOpen && (
+            {canLog && searchOpen && (
               <>
                 {menuError && <p className="notice notice--error">{menuError}</p>}
                 {!menuItems && !menuError && <p className="notice">Loading {dayLabel}…</p>}
@@ -307,7 +310,7 @@ export default function PhotoLogView({ hallId, startDay, onLogged }) {
               </>
             )}
 
-            {plate && photoId != null && (
+            {canLog && (
               <div className="plate-log-bar">
                 {/* Inside the bar that stays on screen, so an error is seen where the student tapped. */}
                 <LogBanner result={logResult} />

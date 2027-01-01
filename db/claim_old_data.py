@@ -8,11 +8,11 @@
 
 import argparse
 import re
-import sqlite3
 import sys
 import uuid
 
-from db.database import DEFAULT_DB_PATH, connect
+from db.connection import Connection, DatabaseUnavailableError
+from db.database import DEFAULT_DATABASE, connect
 
 DEVICE_CODE = re.compile(r"^[0-9a-f]{8}$")
 
@@ -21,7 +21,7 @@ class DeviceNotFoundError(Exception):
     """The code matches no device (or several), so we don't know whose data to assign."""
 
 
-def find_device_id(conn: sqlite3.Connection, code: str) -> str:
+def find_device_id(conn: Connection, code: str) -> str:
     """Turn a device code from the Privacy footer (or a full device ID) into the full ID.
 
     Args:
@@ -64,7 +64,7 @@ def find_device_id(conn: sqlite3.Connection, code: str) -> str:
     return rows[0]["device_id"]
 
 
-def claim_unowned_data(conn: sqlite3.Connection, device_id: str) -> tuple[int, int]:
+def claim_unowned_data(conn: Connection, device_id: str) -> tuple[int, int]:
     """Assign every meal log and photo that has no device to `device_id`.
 
     Rows that already belong to a device are never touched, so running this twice is safe
@@ -88,17 +88,21 @@ def claim_unowned_data(conn: sqlite3.Connection, device_id: str) -> tuple[int, i
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Command-line entry point. Returns the exit code (0 ok, 1 device not found).
+    """Command-line entry point. Returns the exit code (0 ok, 1 device or database not found).
 
     Example:
         main(["3f2a9c1e", "--db", "data/macros.db"])  # prints the counts, returns 0
     """
     parser = argparse.ArgumentParser(description="Give pre-device meal logs and photos to one device.")
     parser.add_argument("device_code", help="8-character code from the app's Privacy footer, or a full device ID")
-    parser.add_argument("--db", default=str(DEFAULT_DB_PATH), help="database file path")
+    parser.add_argument("--db", default=DEFAULT_DATABASE, help="SQLite file path or Postgres address")
     args = parser.parse_args(argv)
 
-    conn = connect(args.db)
+    try:
+        conn = connect(args.db)
+    except DatabaseUnavailableError as error:
+        print(f"Error: {error}", file=sys.stderr)
+        return 1
     try:
         device_id = find_device_id(conn, args.device_code)
         logs, photos = claim_unowned_data(conn, device_id)

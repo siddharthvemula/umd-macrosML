@@ -1,6 +1,7 @@
-# Saves uploaded plate photos to disk so they can become training data later, with
-# their hidden metadata (like GPS location) removed first. The API calls save_photo_file
-# after the recognizer has checked the photo is a real image, then
+# Saves uploaded plate photos (to a folder, or to Vercel's private file storage when hosted
+# there, since Vercel keeps no files between visits) so they can become training data later, with
+# their hidden metadata (like GPS location) removed first. The API calls one of the
+# save functions after the recognizer has checked the photo is a real image, then
 # records the file in the database's `photos` table (db.database.save_photo).
 
 import io
@@ -21,6 +22,12 @@ SAVE_FORMATS = {"JPEG": ("JPEG", "jpg"), "MPO": ("JPEG", "jpg"), "PNG": ("PNG", 
 # JPEG/WebP re-encoding loses a tiny bit of quality; 95 is visually identical to the
 # original, which matters for training data.
 LOSSY_QUALITY = 95
+# The folder inside Vercel's storage.
+BLOB_FOLDER = "plates"
+
+
+class PhotoSaveError(Exception):
+    """Raised when a photo couldn't be stored (disk full, storage down, monthly free limit used up)."""
 
 
 def clean_photo(data: bytes) -> tuple[bytes, str]:
@@ -70,13 +77,56 @@ def save_photo_file(photo_dir: Path, data: bytes) -> str:
     Returns:
         The new file's name (not the full path), e.g. "3f2a9c...e1.jpg".
 
+    Raises:
+        PhotoSaveError: if the file can't be written.
+
     Example:
         save_photo_file(Path("ml/training_photos"), jpeg_bytes)  # -> "3f2a9c...e1.jpg"
     """
     cleaned, extension = clean_photo(data)
-    # A random UUID never clashes with an earlier photo and doesn't leak the dish
-    # or the student into the filename.
-    filename = f"{uuid.uuid4().hex}.{extension}"
-    photo_dir.mkdir(parents=True, exist_ok=True)
-    (photo_dir / filename).write_bytes(cleaned)
+    filename = new_filename(extension)
+    try:
+        photo_dir.mkdir(parents=True, exist_ok=True)
+        (photo_dir / filename).write_bytes(cleaned)
+    except OSError as error:
+        raise PhotoSaveError(f"Couldn't write the photo to {photo_dir}: {error}") from error
     return filename
+
+
+def save_photo_to_blob(data: bytes) -> str:
+    """Upload the photo, with its metadata removed, to Vercel's private file storage.
+
+    "Private" means the file has no public link: only this app's server can read it.
+
+    Args:
+        data: The uploaded bytes (cleaned by clean_photo before saving).
+
+    Returns:
+        The new file's name, e.g. "3f2a9c...e1.jpg" (stored as "plates/3f2a9c...e1.jpg").
+
+    Raises:
+        PhotoSaveError: if the upload fails for any reason.
+
+    Example:
+        save_photo_to_blob(jpeg_bytes)  # -> "3f2a9c...e1.jpg"
+    """
+    # Imported here so the laptop version never loads it.
+    from vercel.blob.sync import put_blob
+
+    cleaned, extension = clean_photo(data)
+    filename = new_filename(extension)
+    content_type = "image/jpeg" if extension == "jpg" else f"image/{extension}"
+    try:
+        put_blob(f"{BLOB_FOLDER}/{filename}", cleaned, access="private", content_type=content_type)
+    except Exception as error:  # network, sign-in and storage errors share no common type
+        raise PhotoSaveError(f"Couldn't upload the photo ({type(error).__name__}).") from error
+    return filename
+
+
+def new_filename(extension: str) -> str:
+    """Make a random file name, which never clashes and doesn't leak the dish or the student.
+
+    Example:
+        new_filename("jpg")  # -> "3f2a9c...e1.jpg"
+    """
+    return f"{uuid.uuid4().hex}.{extension}"

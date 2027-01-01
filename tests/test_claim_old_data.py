@@ -20,21 +20,19 @@ BANANA = NutritionLabel(
 
 
 @pytest.fixture
-def conn():
-    """A fresh in-memory DB with one old (no-device) log + photo, and one log each for DEVICE and OTHER."""
-    db = connect(":memory:")
-    save_nutrition(db, "111*1", BANANA)
+def conn(conn, db_path):  # db_path: without it, pytest misses that this fixture runs on two databases
+    """The empty database from conftest.py, plus one old (no-device) log + photo, and one log each for DEVICE and OTHER."""
+    save_nutrition(conn, "111*1", BANANA)
     # Old rows from before devices existed: device_id NULL.
-    db.execute("INSERT INTO photos (date, hall, filename) VALUES ('2026-10-12', 'Yahentamitsi', 'old.jpg')")
-    db.execute(
-        "INSERT INTO meal_logs (date, recipe_id, name, servings, calories, protein_g, carbs_g, fat_g)"
-        " VALUES ('2026-10-12', '111*1', 'Banana', 1, 109.8, 1.3, 28.2, 0.4)"
-    )
-    db.commit()
-    log_meal(db, DAY, "111*1", 2, device_id=DEVICE)
-    log_meal(db, DAY, "111*1", 3, device_id=OTHER)
-    yield db
-    db.close()
+    with conn:
+        conn.execute("INSERT INTO photos (date, hall, filename) VALUES ('2026-10-12', 'Yahentamitsi', 'old.jpg')")
+        conn.execute(
+            "INSERT INTO meal_logs (date, recipe_id, name, servings, calories, protein_g, carbs_g, fat_g)"
+            " VALUES ('2026-10-12', '111*1', 'Banana', 1, 109.8, 1.3, 28.2, 0.4)"
+        )
+    log_meal(conn, DAY, "111*1", 2, device_id=DEVICE)
+    log_meal(conn, DAY, "111*1", 3, device_id=OTHER)
+    return conn
 
 
 def test_short_code_finds_the_full_device_id(conn):
@@ -57,7 +55,7 @@ def test_old_rows_go_to_the_device_and_others_are_untouched(conn):
 
     assert [log.servings for log in get_meal_logs(conn, DAY, device_id=DEVICE)] == [1, 2]
     assert [log.servings for log in get_meal_logs(conn, DAY, device_id=OTHER)] == [3]
-    photo_id = conn.execute("SELECT id FROM photos WHERE filename = 'old.jpg'").fetchone()[0]
+    photo_id = conn.execute("SELECT id FROM photos WHERE filename = 'old.jpg'").fetchone()["id"]
     assert photo_exists(conn, photo_id, device_id=DEVICE)
 
 

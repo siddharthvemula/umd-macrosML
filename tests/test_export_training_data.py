@@ -7,7 +7,7 @@ from datetime import date
 import pytest
 
 from conftest import DEVICE
-from db.database import connect, get_photo_labels, log_meal, save_nutrition, save_photo
+from db.database import get_photo_labels, log_meal, save_nutrition, save_photo
 from ml.evaluate import read_labels
 from ml.export_training_data import export_training_data
 from scraper.label_parser import NutritionLabel
@@ -25,13 +25,11 @@ def make_label(name: str) -> NutritionLabel:
 
 
 @pytest.fixture
-def conn():
-    """An in-memory database where "Spanish Rice" (1*1) and "Salsa, Roja" (2*1) can be logged."""
-    connection = connect(":memory:")
-    save_nutrition(connection, "1*1", make_label("Spanish Rice"))
-    save_nutrition(connection, "2*1", make_label("Salsa, Roja"))  # comma on purpose
-    yield connection
-    connection.close()
+def conn(conn, db_path):  # db_path: without it, pytest misses that this fixture runs on two databases
+    """The empty database from conftest.py, where "Spanish Rice" (1*1) and "Salsa, Roja" (2*1) can be logged."""
+    save_nutrition(conn, "1*1", make_label("Spanish Rice"))
+    save_nutrition(conn, "2*1", make_label("Salsa, Roja"))  # comma on purpose
+    return conn
 
 
 def test_photo_labels_group_dishes_per_photo_without_repeats(conn):

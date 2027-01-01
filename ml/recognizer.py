@@ -9,8 +9,10 @@ import io
 from dataclasses import dataclass
 from typing import Protocol
 
-import torch
+import numpy as np
 from PIL import Image, ImageOps, UnidentifiedImageError
+
+from ml.votes import log_softmax
 
 MODEL_NAME = "openai/clip-vit-base-patch32"
 # "a photo of X" matches how CLIP's training captions were worded; Step 3 compares others.
@@ -78,6 +80,8 @@ class ClipScorer:
             scorer.score(image, ["a photo of Rice", "a photo of Salad"])  # -> [24.1, 19.8]
         """
         inputs = self.processor(text=texts, images=image, return_tensors="pt", padding=True)
+        import torch
+
         with torch.no_grad():  # inference only, so skip tracking gradients
             logits = self.model(**inputs).logits_per_image[0]
         return logits.tolist()
@@ -126,6 +130,16 @@ def build_prompts(names: list[str], template: str = DEFAULT_TEMPLATE) -> list[st
     return [template.format(name=name) for name in names]
 
 
+def portion_prompts(names: list[str]) -> list[str]:
+    """List the prompts suggest_servings needs: one per portion size, for each dish.
+
+    Example:
+        portion_prompts(["Rice"])
+        # -> ["a medium portion of Rice on a plate", "a small portion ...", "a large portion ..."]
+    """
+    return [PORTION_TEMPLATE.format(size=size, name=name) for name in names for size in PORTION_SERVINGS]
+
+
 def rank_menu_items(
     image: Image.Image,
     dish_names: list[str],
@@ -158,7 +172,7 @@ def rank_menu_items(
     raw_scores = scorer.score(image, build_prompts(names, template))
     # Softmax turns raw similarities into probabilities that sum to 1, which are
     # easier to read and compare than CLIP's raw numbers.
-    probabilities = torch.tensor(raw_scores).softmax(dim=0).tolist()
+    probabilities = np.exp(log_softmax(np.array(raw_scores, dtype=float))).tolist()
 
     ranked = sorted(zip(names, probabilities), key=lambda pair: pair[1], reverse=True)
     return [Guess(name=name, score=score) for name, score in ranked[:top_k]]
@@ -186,9 +200,8 @@ def suggest_servings(image: Image.Image, dish_names: list[str], scorer: ImageTex
     if not names:
         return {}
     sizes = list(PORTION_SERVINGS)
-    prompts = [PORTION_TEMPLATE.format(size=size, name=name) for name in names for size in sizes]
     # One call for every dish, so CLIP reads the photo once instead of once per dish.
-    raw_scores = scorer.score(image, prompts)
+    raw_scores = scorer.score(image, portion_prompts(names))
 
     suggestions = {}
     for index, name in enumerate(names):

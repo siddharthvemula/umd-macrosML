@@ -31,7 +31,7 @@ Students can also **snap a photo of their plate** and get the app's best guesses
 | Layer | Tech |
 |---|---|
 | Scraper | Python, `requests`, BeautifulSoup |
-| Database | SQLite |
+| Database | SQLite locally, Postgres when hosted |
 | Backend | FastAPI, Pydantic, Uvicorn |
 | Frontend | React 19 + Vite, plain CSS (design tokens, dark and light mode, no UI kit) |
 | ML | PyTorch + Hugging Face Transformers, SigLIP (`so400m-patch14-384` on a Mac's GPU, `base-patch16-224` on a CPU) |
@@ -39,7 +39,7 @@ Students can also **snap a photo of their plate** and get the app's best guesses
 | Packaging | Docker (two-stage build, CPU-only torch) |
 
 ```
-nutrition.umd.edu ──► Scraper ──► SQLite ──► FastAPI ──► React app
+nutrition.umd.edu ──► Scraper ──► Database ──► FastAPI ──► React app
    (HTML pages)      (Python)    database    (JSON API)  (browser)
                                                 │
                                           SigLIP recognizer
@@ -95,7 +95,7 @@ The Vite dev server forwards `/api/*` to FastAPI, so no CORS setup is needed. Th
 
 ## Tests
 
-**404 tests: 272 backend (pytest) and 132 frontend (Vitest).** All pass.
+**591 tests: 453 backend (pytest) and 138 frontend (Vitest).** All pass. Database tests run on both SQLite and Postgres; the Postgres half is skipped unless `TEST_DATABASE_URL` is set.
 
 ```bash
 .venv/bin/python -m pytest          # scraper, database, API, recognizer, evaluation, Docker config
@@ -109,7 +109,7 @@ The tests never contact the UMD site and never download a model. Scraper tests u
 | Folder | What's in it |
 |---|---|
 | `scraper/` | Downloads menu and nutrition-label pages, parses them, and saves them to the database |
-| `db/` | SQLite schema and queries. Logged meals copy the macros, so a later re-scrape can't change past totals |
+| `db/` | Database schema and queries (SQLite or Postgres). Logged meals copy the macros, so a later re-scrape can't change past totals |
 | `api/` | FastAPI routes: `/halls`, `/menu`, `/items`, `/meals`, `/summary`, `/summary/range`, `/streak`, `/recognize`, `/health` |
 | `ml/` | Photo recognizer, photo storage (removes metadata), evaluation and training-data export |
 | `frontend/` | React app; all backend calls go through `src/api.js` |
