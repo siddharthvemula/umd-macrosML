@@ -132,3 +132,8 @@ def test_hosted_api_starts_without_torch():
 def test_hosted_packages_are_the_versions_we_test_with():
     ours = set((ROOT / "requirements.txt").read_text().split())
     assert set((ROOT / "requirements-api.txt").read_text().split()) <= ours
+
+
+def test_photo_container_runs_torch_on_one_thread():
+    """Torch counts the host's cores, not our 1-CPU limit; the extra threads made photos ~3x slower."""
+    assert "ENV OMP_NUM_THREADS=1" in (ROOT / "Dockerfile.photo").read_text().splitlines()

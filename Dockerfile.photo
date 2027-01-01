@@ -19,6 +19,9 @@ RUN python -c "from huggingface_hub import snapshot_download; \
 name = 'google/siglip-base-patch16-224'; \
 snapshot_download(name, allow_patterns=['*.json', 'model.safetensors'])"
 ENV HF_HUB_OFFLINE=1
+# The free plan gives 1 CPU, but torch starts a thread for every core it sees on the host, and
+# they slow each other down. If this ever gets more CPUs, raise this to match.
+ENV OMP_NUM_THREADS=1
 
 COPY config.py ./
 COPY db/ db/
