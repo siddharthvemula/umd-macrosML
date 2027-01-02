@@ -2,6 +2,7 @@
 # of the conversation (api/remote_scorer.py). They use a tiny SigLIP with random weights: its
 # guesses mean nothing, but the split version must give the same answers as the laptop's.
 
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -132,6 +133,12 @@ def test_hosted_api_starts_without_torch():
 def test_hosted_packages_are_the_versions_we_test_with():
     ours = set((ROOT / "requirements.txt").read_text().split())
     assert set((ROOT / "requirements-api.txt").read_text().split()) <= ours
+
+
+def test_only_master_is_deployed():
+    """Every deploy stores another ~2 GB copy of the containers, and the free plan holds 10 GB."""
+    branches = json.loads((ROOT / "vercel.json").read_text())["git"]["deploymentEnabled"]
+    assert branches == {"**": False, "master": True}
 
 
 def test_photo_container_runs_torch_on_one_thread():

@@ -29,6 +29,20 @@ class FetchError(Exception):
     """
 
 
+def root_cause(error: BaseException) -> str:
+    """Describe the original problem underneath a wrapped network error.
+
+    `requests` reports a refused connection, a failed address lookup and a bad certificate all as
+    "connection error". The first error in the chain says which one it was.
+
+    Example:
+        root_cause(error)  # -> "ConnectionRefusedError: [Errno 111] Connection refused"
+    """
+    while error.__cause__ or error.__context__:
+        error = error.__cause__ or error.__context__
+    return f"{type(error).__name__}: {error}"
+
+
 def build_menu_url(location_num: int, day: date) -> str:
     """Build the URL of one dining hall's menu page for one day.
 
@@ -126,7 +140,7 @@ class Fetcher:
         except requests.HTTPError as error:
             raise FetchError(f"UMD Dining returned an error ({response.status_code}) for {url}") from error
         except requests.RequestException as error:
-            raise FetchError(f"Could not reach UMD Dining (is the site down?): {url}") from error
+            raise FetchError(f"Could not reach UMD Dining ({root_cause(error)}): {url}") from error
         finally:
             # Count failed requests too, so a retry loop elsewhere still waits.
             self._last_request_time = self._clock()

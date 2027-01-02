@@ -48,34 +48,40 @@ Never paste these values into a file, a commit or a chat, including Claude Code.
    - "533 menu entries": it works.
    - "no menu posted": UMD answered, but the hall is closed that day. Vercel isn't blocked.
    - "ERROR ... menu for ... failed" for both halls, and the run shows as failed: Vercel couldn't
-     get the menus. If the message says 403, UMD blocks cloud servers: see "If UMD blocks Vercel" below.
+     get the menus. The part in parentheses says why: see "If Vercel can't reach UMD's site" below.
 3. Upload a plate photo and check that you get guesses. Then check in **Observability** that the
    photo model stayed under 2 GB of memory.
 
 ## 5. Bring your meals over (Terminal on the laptop)
 
-Do this in Terminal, not in Claude Code, because it needs the database address, which holds the password.
+Do this in Terminal, not in Claude Code: the database address holds the password.
 
 1. In the hosted app, log any one dish. Note the 8-character device code under Privacy.
 2. Note the device code in the laptop version too.
-3. Copy the database address from the Neon page in Vercel's **Storage** tab, then run:
+3. Copy the database address from the Neon page in Vercel's **Storage** tab.
+4. In the repo folder, run these. The first asks for the address and doesn't show it. It's saved in
+   `~/.config/umd-macros/`, outside the repo, where only your account can read it.
 
 ```bash
-read -s DATABASE_URL && export DATABASE_URL   # paste the address, press Enter: nothing is shown or saved
-.venv/bin/python -m db.move_to_hosted --from-db docker-data/macros.db --old-device OLDCODE --new-device NEWCODE
-unset DATABASE_URL
+scripts/hosted.sh setup
+scripts/hosted.sh move OLDCODE NEWCODE
 ```
 
-Use whichever file your laptop version uses: `docker-data/macros.db` (Docker) or `data/macros.db`.
-You can run it once per file. Running it twice adds nothing, and nothing on the laptop is deleted.
+That copies `docker-data/macros.db`. If you also used the version without Docker, run it again with
+`data/macros.db` at the end. Running it twice adds nothing, and nothing on the laptop is deleted.
 
-## If UMD blocks Vercel
+## If Vercel can't reach UMD's site
 
-The laptop can do the daily scrape instead, straight into the hosted database:
+The Mac can get the menus instead and save them in the hosted database. After step 5:
 
 ```bash
-.venv/bin/python -m scraper.daily_scrape   # with DATABASE_URL set as above
+scripts/hosted.sh scrape      # today and tomorrow, right now
+scripts/hosted.sh schedule    # the same every day at 7 AM
 ```
+
+If the Mac is asleep at 7, it runs when the Mac wakes up; if it's off, that day is skipped, which
+is why it also gets tomorrow's menu. Results are in `~/Library/Logs/umd-macros-scrape.log`. To
+stop it: `scripts/hosted.sh unschedule`.
 
 ## The free limits
 
@@ -83,5 +89,9 @@ The laptop can do the daily scrape instead, straight into the hosted database:
   stops at 20 photos a day (`SITE_PHOTOS_PER_DAY` in `api/deps.py`). A paused
   site doesn't come back by itself, so check **Usage** after the first week.
 - **1 GB of photos and 2,000 uploads a month.** If that runs out, photo guesses still work, but photos aren't saved.
+- **10 GB of deployed containers ("Functions Storage"), shared by all your Vercel projects.** Each deploy
+  stores a full copy, roughly 2 GB (an estimate), and Vercel always keeps the newest 3. That's why only
+  `master` is deployed (`git` in `vercel.json`), not pull requests. Past 10 GB, Vercel can refuse new
+  deploys; the live site stays up. To free space, open **Deployments** and delete old ones, never the one marked **Current**.
 - **1 GB of database.**
 - Neither Vercel's Hobby plan nor Neon's free plan charges you for going over. They pause instead.
