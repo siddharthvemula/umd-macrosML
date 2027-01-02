@@ -89,5 +89,9 @@ stop it: `scripts/hosted.sh unschedule`.
   stops at 20 photos a day (`SITE_PHOTOS_PER_DAY` in `api/deps.py`). A paused
   site doesn't come back by itself, so check **Usage** after the first week.
 - **1 GB of photos and 2,000 uploads a month.** If that runs out, photo guesses still work, but photos aren't saved.
+- **10 GB of deployed containers ("Functions Storage"), shared by all your Vercel projects.** Each deploy
+  stores a full copy, roughly 2 GB (an estimate), and Vercel always keeps the newest 3. That's why only
+  `master` is deployed (`git` in `vercel.json`), not pull requests. Past 10 GB, Vercel can refuse new
+  deploys; the live site stays up. To free space, open **Deployments** and delete old ones, never the one marked **Current**.
 - **1 GB of database.**
 - Neither Vercel's Hobby plan nor Neon's free plan charges you for going over. They pause instead.
